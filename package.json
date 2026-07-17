@@ -1,0 +1,33 @@
+{
+  "name": "pxhost",
+  "version": "1.0.0",
+  "description": "Invite-only file and URL hosting platform with ShareX integration",
+  "main": "index.js",
+  "bin": {
+    "pxhost": "./cli/pxhost.js"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "mime-types": "^3.0.2",
+    "multer": "^2.1.1",
+    "nodemailer": "^9.0.3",
+    "otplib": "^12.0.1",
+    "qrcode": "^1.5.4",
+    "sql.js": "^1.14.1",
+    "uuid": "^14.0.0"
+  }
+}

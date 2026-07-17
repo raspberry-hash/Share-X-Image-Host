@@ -1,0 +1,8 @@
+◇ injected env (0) from .env // tip: ⌘ suppress logs { quiet: true }
+
+  ⬡  px.host running on http://localhost:3000
+  📁 Uploads: D:\SharexServer\uploads
+  🗄  Database: D:\SharexServer\data\pxhost.db
+
+  First user to register becomes admin.
+
