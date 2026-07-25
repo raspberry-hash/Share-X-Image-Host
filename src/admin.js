@@ -2,7 +2,7 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const router = express.Router();
 
-const { users, files, invites, shortUrls, analytics, settings, ipBans } = require('./db');
+const { users, files, invites, shortUrls, analytics, settings, ipBans, auditLog } = require('./db');
 const { requireAuth, requireRole } = require('./auth');
 const { generateInviteCode, formatBytes, deleteFile, notifyDiscord } = require('./utils');
 
@@ -78,6 +78,7 @@ router.patch('/api/admin/users/:id', ...isAdmin, (req, res) => {
 
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' });
   users.update(user.id, updates);
+  auditLog.record({ actor_id: req.user.id, action: 'user_update', target_type: 'user', target_id: user.id, detail: `${user.username}: ${JSON.stringify(updates)}` });
   res.json({ user: safeAdminUser(users.getById(user.id)) });
 });
 
@@ -94,6 +95,7 @@ router.post('/api/admin/users/:id/ban', ...isAdmin, (req, res) => {
     ipBans.ban(user.registration_ip, req.body.reason || `Banned alongside ${user.username}`, req.user.id);
     ipBanned = true;
   }
+  auditLog.record({ actor_id: req.user.id, action: 'user_ban', target_type: 'user', target_id: user.id, detail: `${user.username}${req.body.reason ? ': ' + req.body.reason : ''}${ipBanned ? ' (+IP ban)' : ''}` });
   res.json({ success: true, ip_banned: ipBanned });
 });
 
@@ -102,6 +104,7 @@ router.post('/api/admin/users/:id/unban', ...isAdmin, (req, res) => {
   const user = users.getById(req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
   users.update(user.id, { banned: 0, ban_reason: null });
+  auditLog.record({ actor_id: req.user.id, action: 'user_unban', target_type: 'user', target_id: user.id, detail: user.username });
   res.json({ success: true });
 });
 
@@ -115,6 +118,7 @@ router.delete('/api/admin/users/:id', ...isAdmin, (req, res) => {
   const { run } = require('./db');
   run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
   run('DELETE FROM users WHERE id = ?', [user.id]);
+  auditLog.record({ actor_id: req.user.id, action: 'user_delete', target_type: 'user', target_id: user.id, detail: `${user.username} (${userFiles.length} file(s) removed)` });
   res.json({ success: true });
 });
 
@@ -139,6 +143,7 @@ router.delete('/api/admin/files/:id', ...isStaff, (req, res) => {
   deleteFile(file.filename);
   files.delete(file.id);
   users.freeStorage(file.uploader_id, file.size);
+  auditLog.record({ actor_id: req.user.id, action: 'file_delete', target_type: 'file', target_id: file.id, detail: file.original_name });
   res.json({ success: true });
 });
 
@@ -202,8 +207,10 @@ router.get('/api/admin/settings', ...isAdmin, (req, res) => {
 
 // ── PATCH /api/admin/settings ──────────────────────────────────────────────────
 router.patch('/api/admin/settings', ...isAdmin, (req, res) => {
-  const allowed = ['site_name','max_file_size','allowed_types','default_storage_limit','maintenance','discord_webhook_url','referral_bonus_bytes','trash_retention_days','restrict_multi_account','require_email_verification'];
-  for (const key of allowed) if (req.body[key] !== undefined) settings.set(key, String(req.body[key]));
+  const allowed = ['site_name','max_file_size','allowed_types','default_storage_limit','maintenance','discord_webhook_url','referral_bonus_bytes','trash_retention_days','require_email_verification','virus_scan_enabled','virus_scan_required','clamav_host','clamav_port'];
+  const changed = [];
+  for (const key of allowed) if (req.body[key] !== undefined) { settings.set(key, String(req.body[key])); changed.push(key); }
+  if (changed.length) auditLog.record({ actor_id: req.user.id, action: 'settings_update', detail: changed.join(', ') });
   res.json({ settings: settings.getAll() });
 });
 
@@ -225,12 +232,14 @@ router.post('/api/admin/ip-bans', ...isAdmin, (req, res) => {
   const ip = (req.body.ip || '').trim();
   if (!ip) return res.status(400).json({ error: 'IP address required' });
   ipBans.ban(ip, req.body.reason || null, req.user.id);
+  auditLog.record({ actor_id: req.user.id, action: 'ip_ban', target_type: 'ip', target_id: ip, detail: req.body.reason || null });
   res.json({ success: true });
 });
 
 // DELETE /api/admin/ip-bans/:ip — lift a ban
 router.delete('/api/admin/ip-bans/:ip', ...isAdmin, (req, res) => {
   ipBans.unban(req.params.ip);
+  auditLog.record({ actor_id: req.user.id, action: 'ip_unban', target_type: 'ip', target_id: req.params.ip });
   res.json({ success: true });
 });
 
@@ -243,6 +252,16 @@ router.get('/api/admin/ip-logs', ...isStaff, (req, res) => {
     log: analytics.ipLog(limit),
     duplicates: users.accountsPerIp(),
   });
+});
+
+// ── GET /api/admin/audit-log ────────────────────────────────────────────────────
+// Admin-only (not staff) — this is oversight of what admins/mods have been
+// doing (bans, deletes, settings, IP bans), so mods don't get to review it.
+router.get('/api/admin/audit-log', ...isAdmin, (req, res) => {
+  const page  = Math.max(1, parseInt(req.query.page) || 1);
+  const limit = 50;
+  const offset = (page - 1) * limit;
+  res.json({ log: auditLog.list(limit, offset), total: auditLog.totalCount(), page, pages: Math.ceil(auditLog.totalCount() / limit) });
 });
 
 // ── GET /api/admin/analytics ───────────────────────────────────────────────────

@@ -121,6 +121,20 @@ function hexToDiscordColor(hex) {
   return parseInt(normalizeHexColor(hex).slice(1), 16);
 }
 
+function randomHexColor() {
+  return '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+}
+
+// Resolves the actual color to render for a user right now — handles the
+// "random on every render" option, which is why this can't just be a plain
+// field lookup. Used by both the file-page theme-color tag and Discord embeds
+// so the two surfaces always agree.
+function resolveEmbedColor(user) {
+  if (!user || !user.embed_enabled) return DEFAULT_EMBED_COLOR;
+  if (user.embed_random_color) return randomHexColor();
+  return normalizeHexColor(user.embed_color);
+}
+
 // Substitutes {filename}/{size}/{uploader} placeholders in a user's custom
 // embed title/description templates.
 function applyEmbedTemplate(str, vars) {
@@ -131,23 +145,31 @@ function applyEmbedTemplate(str, vars) {
 }
 
 // Builds a Discord webhook payload with one rich embed, styled with a user's
-// custom branding (color/site name) when they've enabled it, falling back to
-// site defaults otherwise. Used for both the admin notification webhook and
-// (indirectly, via the same fields) the file-page link-preview meta tags.
+// custom branding when they've enabled it, falling back to site defaults
+// otherwise. Some fields (footer text, author link/icon, timestamp,
+// thumbnail-vs-large-image) only make sense for a bot-posted embed and have
+// no equivalent in the file-page's Open Graph tags — see resolveEmbedColor()
+// and the theme-color tag in files.js for what's shared between the two.
 function buildUserEmbed(user, { title, description, url, thumbnail }) {
   const branded = user && user.embed_enabled;
-  return {
-    embeds: [{
-      title,
-      description,
-      url,
-      color: hexToDiscordColor(branded ? user.embed_color : null),
-      author: { name: (branded && user.embed_site_name) ? user.embed_site_name : (user ? user.username : 'px.host') },
-      thumbnail: thumbnail ? { url: thumbnail } : undefined,
-      timestamp: new Date().toISOString(),
-      footer: { text: 'px.host' },
-    }],
+  const embed = {
+    title,
+    description,
+    url,
+    color: hexToDiscordColor(resolveEmbedColor(user)),
+    author: {
+      name: (branded && user.embed_site_name) ? user.embed_site_name : (user ? user.username : 'px.host'),
+      url: (branded && user.embed_author_url) ? user.embed_author_url : undefined,
+      icon_url: (branded && user.embed_author_icon) ? user.embed_author_icon : undefined,
+    },
+    footer: { text: (branded && user.embed_footer_text) ? user.embed_footer_text : 'px.host' },
   };
+  if (!branded || user.embed_show_timestamp !== 0) embed.timestamp = new Date().toISOString();
+  if (thumbnail) {
+    const key = (branded && user.embed_image_style === 'large') ? 'image' : 'thumbnail';
+    embed[key] = { url: thumbnail };
+  }
+  return { embeds: [embed] };
 }
 
 function paginate(total, page, perPage) {
@@ -165,6 +187,6 @@ function paginate(total, page, perPage) {
 module.exports = {
   randomSlug, generateInviteCode, generateApiKey, generateVerificationCode, getUploadPath, deleteFile,
   formatBytes, isImage, isVideo, isAudio, isText, getFileIcon, sanitizeFilename,
-  getClientIp, paginate, notifyDiscord, escapeHtml, normalizeHexColor, hexToDiscordColor,
+  getClientIp, paginate, notifyDiscord, escapeHtml, normalizeHexColor, hexToDiscordColor, resolveEmbedColor,
   applyEmbedTemplate, buildUserEmbed, UPLOAD_DIR,
 };

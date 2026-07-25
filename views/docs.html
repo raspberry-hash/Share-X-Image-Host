@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Docs — px.host</title>
+<meta name="description" content="Full REST API reference for px.host.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0a0b;--bg1:#111114;--bg2:#18181c;--bg3:#222228;
+  --border:rgba(255,255,255,0.08);--border2:rgba(255,255,255,0.14);
+  --text:#f0f0f2;--text2:#9898a6;--text3:#5a5a6a;
+  --accent:#6c6cff;--accent-dim:#4f4fe8;--accent-glow:rgba(108,108,255,0.12);
+  --green:#22c55e;--amber:#f59e0b;--red:#ef4444;--cyan:#06b6d4;
+  --get:#22c55e;--post:#6c6cff;--patch:#f59e0b;--delete:#ef4444;
+  --r:8px;--r-lg:12px;
+  --font:'Inter',system-ui,sans-serif;--mono:'Fira Code','Cascadia Code',Consolas,monospace;
+}
+body{font-family:var(--font);background:var(--bg);color:var(--text);line-height:1.6;font-size:14px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,.mono{font-family:var(--mono)}
+code{background:var(--bg3);padding:1px 6px;border-radius:4px;font-size:12.5px;color:#dbdee6}
+
+/* layout */
+.wrap{display:flex;max-width:1280px;margin:0 auto}
+nav.toc{width:240px;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto;
+        padding:28px 16px;border-right:1px solid var(--border)}
+main{flex:1;min-width:0;padding:36px 40px 120px}
+.toc-logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;margin-bottom:24px;padding:0 8px}
+.toc-logo-icon{width:26px;height:26px;background:var(--accent);border-radius:6px;display:flex;
+               align-items:center;justify-content:center;font-size:12px;color:#fff}
+.toc-group{margin-bottom:4px}
+.toc-group-title{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;
+                 letter-spacing:0.6px;padding:10px 8px 4px}
+.toc a{display:block;padding:5px 8px;border-radius:6px;color:var(--text2);font-size:13px}
+.toc a:hover{background:var(--bg2);color:var(--text);text-decoration:none}
+.toc-back{display:block;margin-bottom:16px;padding:6px 8px;font-size:12px;color:var(--text3)}
+
+h1{font-size:28px;font-weight:700;letter-spacing:-0.5px;margin-bottom:10px}
+h2{font-size:20px;font-weight:700;letter-spacing:-0.3px;margin:44px 0 6px;padding-top:12px;
+   border-top:1px solid var(--border)}
+h2:first-of-type{border-top:none;margin-top:0;padding-top:0}
+h3{font-size:12px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:0.6px;
+   margin:20px 0 8px}
+.lede{color:var(--text2);font-size:15px;max-width:680px;margin-bottom:8px}
+p{color:var(--text2);margin-bottom:10px;max-width:720px}
+.group-desc{color:var(--text2);margin-bottom:20px;max-width:720px}
+
+/* endpoint card */
+.endpoint{background:var(--bg1);border:1px solid var(--border);border-radius:var(--r-lg);
+          padding:20px 22px;margin-bottom:16px}
+.endpoint-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.method{font-size:11px;font-weight:700;padding:3px 9px;border-radius:5px;color:#fff;letter-spacing:0.3px}
+.method-GET{background:var(--get)}
+.method-POST{background:var(--post)}
+.method-PATCH{background:var(--patch)}
+.method-DELETE{background:var(--delete)}
+.path{font-family:var(--mono);font-size:14px;font-weight:600}
+.auth-tag{margin-left:auto;font-size:11px;color:var(--text3);background:var(--bg3);padding:3px 9px;
+          border-radius:20px;white-space:nowrap}
+.endpoint-desc{color:var(--text2);font-size:13.5px;margin-bottom:14px}
+.endpoint table{width:100%;border-collapse:collapse;margin-bottom:4px;font-size:13px}
+.endpoint th{text-align:left;color:var(--text3);font-weight:600;font-size:11px;text-transform:uppercase;
+             letter-spacing:0.4px;padding:6px 10px 6px 0;border-bottom:1px solid var(--border)}
+.endpoint td{padding:7px 10px 7px 0;border-bottom:1px solid var(--border);vertical-align:top;color:var(--text2)}
+.endpoint tr:last-child td{border-bottom:none}
+.endpoint td:first-child{color:var(--text);font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.codes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.codes span{font-size:11.5px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:3px 9px}
+.codes b{color:var(--amber)}
+pre{background:var(--bg);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;
+    overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.6;color:var(--text2);margin-top:10px}
+pre .k{color:#9cdcfe}pre .s{color:#ce9178}pre .c{color:#6a9955}pre .n{color:#b5cea8}
+
+.callout{background:var(--accent-glow);border:1px solid rgba(108,108,255,0.25);border-radius:var(--r);
+         padding:14px 18px;margin:16px 0;font-size:13.5px;color:var(--text2)}
+.callout b{color:var(--text)}
+.top-table{width:100%;border-collapse:collapse;margin:16px 0 28px;font-size:13px}
+.top-table th{text-align:left;color:var(--text3);font-weight:600;padding:8px 14px 8px 0;border-bottom:1px solid var(--border2)}
+.top-table td{padding:8px 14px 8px 0;border-bottom:1px solid var(--border);color:var(--text2)}
+.top-table td:first-child,.top-table td:nth-child(2){color:var(--text);font-family:var(--mono);font-size:12.5px}
+
+@media(max-width:860px){nav.toc{display:none}main{padding:24px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <div class="toc-logo"><div class="toc-logo-icon">⬡</div>px.host docs</div>
+  <a class="toc-back" href="/">← Back to site</a>
+  <div class="toc-group"><div class="toc-group-title">Overview</div>
+    <a href="#intro">Introduction</a>
+    <a href="#auth-methods">Authentication</a>
+    <a href="#rate-limits">Rate limits</a>
+    <a href="#errors">Errors</a>
+  </div>
+  <div class="toc-group"><div class="toc-group-title">Auth &amp; Account</div>
+    <a href="#auth">Register / login</a>
+    <a href="#twofa">Two-factor auth</a>
+    <a href="#profile">Profile &amp; embeds</a>
+    <a href="#password-sessions">Password &amp; sessions</a>
+  </div>
+  <div class="toc-group"><div class="toc-group-title">Content</div>
+    <a href="#files">Files</a>
+    <a href="#trash">Trash</a>
+    <a href="#albums">Albums</a>
+    <a href="#urls">Short URLs</a>
+    <a href="#profile-page">Public profile</a>
+  </div>
+  <div class="toc-group"><div class="toc-group-title">Community</div>
+    <a href="#invites">Invites</a>
+  </div>
+  <div class="toc-group"><div class="toc-group-title">Admin</div>
+    <a href="#admin-core">Users, files, stats</a>
+    <a href="#admin-invites">Invites &amp; leaderboard</a>
+    <a href="#admin-ip">IP bans &amp; logs</a>
+    <a href="#admin-audit">Audit log</a>
+    <a href="#admin-settings">Settings</a>
+  </div>
+</nav>
+
+<main>
+  <h1 id="intro">px.host API</h1>
+  <p class="lede">A REST API for an invite-only file/URL host. Every endpoint under <code>/api/</code> returns JSON. A handful of non-API routes (<code>/f/:slug</code>, <code>/a/:slug</code>, <code>/profile/:username</code>, <code>/u/:slug</code>) render HTML or redirect instead — noted where relevant.</p>
+
+  <h2 id="auth-methods">Authentication</h2>
+  <p>Two ways to authenticate, and most endpoints accept either:</p>
+  <table class="top-table">
+    <tr><th>Method</th><th>How</th><th>Used for</th></tr>
+    <tr><td>Session cookie</td><td>httpOnly <code>token</code> cookie, set by <code>/api/auth/login</code> or <code>/register</code></td><td>The web dashboard</td></tr>
+    <tr><td>API key</td><td><code>X-Api-Key: px-xxxxxxxx</code> header (find yours in Settings)</td><td>ShareX, the CLI, scripts</td></tr>
+  </table>
+  <div class="callout"><b>Note:</b> a few self-service endpoints (Albums, Profile settings, 2FA, verification) currently accept the <b>session cookie only</b> — not the API key. Files, URLs, and Invites accept either. This is called out per-endpoint below as "Session or API key" vs "Session only".</div>
+
+  <h2 id="rate-limits">Rate limits</h2>
+  <table class="top-table">
+    <tr><th>Path</th><th>Window</th><th>Max requests</th></tr>
+    <tr><td>/api/auth/login</td><td>15 min</td><td>20</td></tr>
+    <tr><td>/api/auth/register</td><td>60 min</td><td>10</td></tr>
+    <tr><td>/api/auth/verify-email</td><td>15 min</td><td>15</td></tr>
+    <tr><td>/api/auth/resend-verification</td><td>10 min</td><td>3</td></tr>
+    <tr><td>/upload</td><td>60 sec</td><td>30</td></tr>
+    <tr><td>/api/* (everything else)</td><td>60 sec</td><td>300</td></tr>
+  </table>
+  <p>Limits are keyed by IP. Exceeding one returns <code>429</code> with a plain <code>{ "error": "..." }</code> body.</p>
+
+  <h2 id="errors">Error format</h2>
+  <p>Every error response (except a few HTML/plaintext routes noted per-endpoint) is <code>{ "error": "human-readable message" }</code> with a non-2xx status. Common codes used across the API:</p>
+  <table class="top-table">
+    <tr><td><b>400</b></td><td>Bad request — missing/invalid field, business-rule violation (e.g. invite already used)</td></tr>
+    <tr><td><b>401</b></td><td>Not authenticated — missing/invalid session or key</td></tr>
+    <tr><td><b>403</b></td><td>Authenticated but not allowed — wrong role, unverified email, private content, IP ban</td></tr>
+    <tr><td><b>404</b></td><td>Not found, or hidden for privacy (private/banned content often 404s instead of 403 to avoid confirming it exists)</td></tr>
+    <tr><td><b>409</b></td><td>Conflict — duplicate username/email/slug</td></tr>
+    <tr><td><b>410</b></td><td>Gone — expired file, short URL, or verification code</td></tr>
+    <tr><td><b>413</b></td><td>Upload exceeds the configured max file size</td></tr>
+    <tr><td><b>429</b></td><td>Rate limited, or a business-rule cap (5 unused invites, 5 wrong verification attempts)</td></tr>
+    <tr><td><b>507</b></td><td>Storage quota exceeded</td></tr>
+  </table>
+
+  <div class="callout"><b>Unverified accounts get 403 on almost everything.</b> When <code>require_email_verification</code> is on (the default), an authenticated-but-unverified request — cookie session <i>or</i> <code>X-Api-Key</code> — is rejected on every <code>/api/*</code> route except <code>GET /api/auth/me</code>, <code>POST /api/auth/logout</code>, <code>POST /api/auth/verify-email</code>, and <code>POST /api/auth/resend-verification</code>. This is enforced globally, not per-endpoint, so it applies to ShareX/CLI uploads exactly the same as the dashboard.</div>
+
+  <!-- ══════════════════════ AUTH ══════════════════════ -->
+  <h2 id="auth">Register &amp; Login</h2>
+  <p class="group-desc">Registration is invite-only — every account except the founding admin needs a valid, unused invite code. If the account has 2FA enabled, login is a two-step exchange (see below).</p>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/register</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">Create an account. The very first account on the server becomes admin automatically and skips the invite requirement; every account after that must supply a valid invite code.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+      <tr><td>username</td><td>string</td><td>3–30 chars, letters/numbers/_/- only</td></tr>
+      <tr><td>email</td><td>string</td><td>Valid email format; gets the verification code</td></tr>
+      <tr><td>password</td><td>string</td><td>8+ characters</td></tr>
+      <tr><td>invite_code</td><td>string</td><td>Required unless this is the first-ever account</td></tr>
+    </table>
+    <h3>Response</h3>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"user"</span>: { ... }, <span class="k">"token"</span>: <span class="s">"eyJhbGciOi..."</span> }</pre>
+    <div class="callout">Also sets an httpOnly <code>token</code> session cookie. There's no per-IP registration limit — track duplicate-account IPs via <b>Admin → IP Logs</b> instead of an automatic block.</div>
+    <div class="codes"><span><b>400</b> validation, missing/invalid/used/expired invite</span><span><b>409</b> username/email taken</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/login</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">Log in with username or email. If the account has 2FA enabled, this does <em>not</em> set a session — it returns a short-lived pending token to exchange via the 2FA endpoint instead.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>username</td><td>string (username or email)</td></tr><tr><td>password</td><td>string</td></tr></table>
+    <h3>Response</h3>
+    <pre><span class="c">// normal login</span>
+{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"user"</span>: { ... }, <span class="k">"token"</span>: <span class="s">"..."</span> }
+
+<span class="c">// 2FA-enabled account</span>
+{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"requires_2fa"</span>: <span class="n">true</span>, <span class="k">"pending_token"</span>: <span class="s">"..."</span> }</pre>
+    <div class="codes"><span><b>400</b> missing fields</span><span><b>401</b> invalid credentials</span><span><b>403</b> account suspended</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/2fa/login</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">Completes login after a 2FA challenge from <code>/api/auth/login</code>.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>pending_token</td><td>string, from the login response, expires in 5 min</td></tr><tr><td>code</td><td>6-digit authenticator code</td></tr></table>
+    <h3>Response</h3>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"user"</span>: { ... }, <span class="k">"token"</span>: <span class="s">"..."</span> }</pre>
+    <div class="codes"><span><b>400</b> missing fields, 2FA not enabled</span><span><b>401</b> invalid/expired challenge, wrong code</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/logout</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Ends the current session and clears the cookie.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/auth/me</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Returns the current account. Useful to check auth state.</div>
+    <pre>{ <span class="k">"user"</span>: { <span class="k">"id"</span>, <span class="k">"username"</span>, <span class="k">"email"</span>, <span class="k">"role"</span>, <span class="k">"verified"</span>, <span class="k">"storage_used"</span>, <span class="k">"storage_limit"</span>, <span class="k">"api_key"</span>, <span class="k">"totp_enabled"</span>, ... } }</pre>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/regenerate-key</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Rotates your API key. The old key stops working immediately.</div>
+    <pre>{ <span class="k">"api_key"</span>: <span class="s">"px-..."</span> }</pre>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/verify-email</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Confirms the 6-digit code emailed on registration. Codes expire after 15 minutes and lock after 5 wrong attempts (request a new one via resend at that point).</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>code</td><td>string, 6 digits</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> already verified, no code pending, wrong code</span><span><b>410</b> code expired</span><span><b>429</b> 5 wrong attempts — resend required</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/resend-verification</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Issues a fresh code and resets the attempt counter. Separately rate-limited (3 per 10 min) since it triggers an outbound email.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"emailed"</span>: <span class="n">true</span> }</pre>
+    <p><code>emailed: false</code> means Gmail SMTP isn't configured on the server and the code was logged server-side instead.</p>
+    <div class="codes"><span><b>400</b> already verified</span></div>
+  </div>
+
+  <!-- ══════════════════════ 2FA ══════════════════════ -->
+  <h2 id="twofa">Two-Factor Authentication</h2>
+  <p class="group-desc">TOTP (Google Authenticator / Authy / 1Password-style), opt-in per account.</p>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/2fa/setup</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Generates a new TOTP secret and QR code. Not enabled yet — call <code>/2fa/verify</code> with a code from your app to confirm it.</div>
+    <pre>{ <span class="k">"secret"</span>: <span class="s">"JBSWY3DPEH..."</span>, <span class="k">"otpauth_url"</span>: <span class="s">"otpauth://totp/..."</span>, <span class="k">"qr"</span>: <span class="s">"data:image/png;base64,..."</span> }</pre>
+    <div class="codes"><span><b>400</b> 2FA already enabled</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/2fa/verify</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Confirms setup with a code from your authenticator app — enables 2FA on the account.</div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>code</td><td>6-digit code</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> setup not run yet, invalid code</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/2fa/disable</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Disables 2FA. Requires a currently-valid code, not just a session — prevents a stolen cookie alone from turning it off.</div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>code</td><td>6-digit code</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> 2FA not enabled, invalid code</span></div>
+  </div>
+
+  <!-- ══════════════════════ PROFILE ══════════════════════ -->
+  <h2 id="profile">Profile &amp; Embed Settings</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/auth/profile</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Self-service account settings — public profile visibility and Discord embed branding. Send only the fields you want to change.</div>
+    <h3>Body (all optional)</h3>
+    <table><tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+      <tr><td>profile_public</td><td>boolean</td><td>Show/hide <code>/profile/:username</code></td></tr>
+      <tr><td>embed_enabled</td><td>boolean</td><td>Master switch for everything below</td></tr>
+      <tr><td>embed_title</td><td>string</td><td>≤100 chars. Supports <code>{filename}</code> <code>{size}</code> <code>{uploader}</code></td></tr>
+      <tr><td>embed_description</td><td>string</td><td>≤200 chars. Same placeholders</td></tr>
+      <tr><td>embed_color</td><td>string</td><td><code>#rrggbb</code> hex, e.g. <code>#6c6cff</code></td></tr>
+      <tr><td>embed_random_color</td><td>boolean</td><td>Picks a new random color every render; overrides embed_color</td></tr>
+      <tr><td>embed_site_name</td><td>string</td><td>≤50 chars. Link-preview provider line / notification author name</td></tr>
+      <tr><td>embed_footer_text</td><td>string</td><td>≤50 chars. Notification embed only, not the link preview</td></tr>
+      <tr><td>embed_author_url</td><td>string</td><td>http(s) URL. Notification embed only</td></tr>
+      <tr><td>embed_author_icon</td><td>string</td><td>http(s) URL. Notification embed only</td></tr>
+      <tr><td>embed_image_style</td><td>string</td><td><code>"thumbnail"</code> or <code>"large"</code>. Notification embed only</td></tr>
+      <tr><td>embed_show_timestamp</td><td>boolean</td><td>Notification embed only</td></tr>
+    </table>
+    <pre>{ <span class="k">"user"</span>: { ... } }</pre>
+    <div class="codes"><span><b>400</b> field too long, invalid hex/URL, nothing to update</span></div>
+  </div>
+
+  <!-- ══════════════════════ PASSWORD & SESSIONS ══════════════════════ -->
+  <h2 id="password-sessions">Password &amp; Sessions</h2>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/auth/password</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Change password while logged in. Signs out every <em>other</em> device on the account — the session making this request is left alone.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>current_password</td><td>string</td></tr><tr><td>new_password</td><td>string, 8+ chars</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> missing fields, new password too short</span><span><b>401</b> current password incorrect</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/forgot-password</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">Emails a 6-digit reset code. <b>Always</b> returns the same generic success response, whether or not the email is registered — an account's existence is never revealed through this endpoint.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>email</td><td>string</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"message"</span>: <span class="s">"If that email is registered, a reset code has been sent."</span> }</pre>
+    <div class="codes"><span><b>400</b> email missing</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/auth/reset-password</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">Completes a reset. Codes expire after 30 minutes and lock after 5 wrong attempts (request a new one via forgot-password at that point). On success, <b>every</b> session on the account is signed out — unlike the logged-in password-change endpoint, there's no "current session" here to spare.</div>
+    <h3>Body</h3>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>email</td><td>string</td></tr><tr><td>code</td><td>string, 6 digits</td></tr><tr><td>new_password</td><td>string, 8+ chars</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="callout">The same <code>"Invalid or expired code"</code> message is used whether the email doesn't exist, the code is wrong, or it's expired — again, to avoid leaking which emails are registered.</div>
+    <div class="codes"><span><b>400</b> missing fields, invalid/expired code</span><span><b>429</b> 5 wrong attempts — request a new code</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/auth/sessions</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Lists every active session on your account — one per logged-in device.</div>
+    <pre>{ <span class="k">"sessions"</span>: [{ <span class="k">"id"</span>, <span class="k">"ip"</span>, <span class="k">"user_agent"</span>, <span class="k">"created_at"</span>, <span class="k">"expires_at"</span>, <span class="k">"current"</span> }] }</pre>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/auth/sessions/:id</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Revokes one session — including the one making the request, which is just an immediate self-logout.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found (must belong to you)</span></div>
+  </div>
+
+  <!-- ══════════════════════ FILES ══════════════════════ -->
+  <h2 id="files">Files</h2>
+  <p class="group-desc">Upload requires a verified email by default (toggle in admin Settings). <code>/f/:slug</code> and <code>/raw/:slug</code> serve HTML/binary, not JSON.</p>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/upload</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Multipart upload. This is the ShareX-compatible endpoint.</div>
+    <h3>Multipart fields</h3>
+    <table><tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+      <tr><td>file</td><td>file</td><td>Required</td></tr>
+      <tr><td>private</td><td>string</td><td><code>"1"</code> or <code>"true"</code> to make it private</td></tr>
+      <tr><td>password</td><td>string</td><td>Password-protects the file page</td></tr>
+      <tr><td>expires_at</td><td>string</td><td>ISO date string</td></tr>
+    </table>
+    <h3>Response</h3>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"id"</span>, <span class="k">"slug"</span>, <span class="k">"url"</span>: <span class="s">".../f/abc123"</span>, <span class="k">"raw"</span>: <span class="s">".../raw/abc123"</span>, <span class="k">"filename"</span>, <span class="k">"size"</span>, <span class="k">"mime_type"</span>, <span class="k">"expires_at"</span> }</pre>
+    <pre><span class="c"># curl</span>
+curl -X POST <span class="s">https://your-host/upload</span> \
+  -H <span class="s">"X-Api-Key: px-xxxxxxxx"</span> \
+  -F <span class="s">"file=@screenshot.png"</span></pre>
+    <div class="codes"><span><b>400</b> no file / multer error / malware detected</span><span><b>403</b> email not verified</span><span><b>413</b> too large</span><span><b>503</b> virus scan required but scanner unreachable</span><span><b>507</b> quota exceeded</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/f/:slug</span><span class="auth-tag">Optional auth</span></div>
+    <div class="endpoint-desc">HTML file-view page with inline preview and Discord/OG embed tags (not JSON). Private files 403 unless you're the owner or staff.</div>
+    <div class="codes"><span><b>404</b> not found</span><span><b>410</b> expired</span><span><b>403</b> private</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/raw/:slug</span><span class="auth-tag">Optional auth</span></div>
+    <div class="endpoint-desc">Serves the raw file bytes with correct Content-Type/Disposition (inline for images/video/audio/text, attachment otherwise).</div>
+    <div class="codes"><span><b>404</b> not found / missing from disk</span><span><b>410</b> expired</span><span><b>403</b> private</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/files</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Lists your own files.</div>
+    <h3>Query</h3>
+    <table><tr><th>Param</th><th>Default</th></tr><tr><td>page</td><td>1</td></tr><tr><td>limit</td><td>20, max 100</td></tr></table>
+    <pre>{ <span class="k">"files"</span>: [{ ...<span class="k">"url"</span>, <span class="k">"raw"</span> }], <span class="k">"pagination"</span>: { <span class="k">"page"</span>, <span class="k">"perPage"</span>, <span class="k">"total"</span>, <span class="k">"totalPages"</span>, <span class="k">"hasNext"</span>, <span class="k">"hasPrev"</span> } }</pre>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/files/:slug</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Moves a file to trash (soft delete — disk bytes are kept until the retention window passes or you permanently delete it). Frees your storage quota immediately.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not owner/staff</span></div>
+  </div>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/files/:slug/album</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Assigns or unassigns a file's album.</div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>album_id</td><td>string or null to unassign</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> file or album not found (album must be yours)</span><span><b>403</b> not owner/admin</span></div>
+  </div>
+
+  <!-- ══════════════════════ TRASH ══════════════════════ -->
+  <h2 id="trash">Trash</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/files/trash</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Lists your trashed files.</div>
+    <pre>{ <span class="k">"files"</span>: [...], <span class="k">"retention_days"</span>: <span class="n">30</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/files/:slug/restore</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Pulls a file back out of trash and re-adds it to your storage usage.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not in your trash</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/files/:slug/permanent</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">Immediately and permanently deletes a trashed file (disk + database). Cannot be undone.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not in your trash</span></div>
+  </div>
+
+  <!-- ══════════════════════ ALBUMS ══════════════════════ -->
+  <h2 id="albums">Albums</h2>
+  <p class="group-desc">Group files into a shareable gallery. Session-cookie auth only (not yet available via API key).</p>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/albums</span><span class="auth-tag">Session only</span></div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>name</td><td>string, ≤80 chars</td></tr><tr><td>is_private</td><td>boolean</td></tr></table>
+    <pre>{ <span class="k">"album"</span>: { <span class="k">"id"</span>, <span class="k">"slug"</span>, <span class="k">"name"</span>, <span class="k">"owner_id"</span>, <span class="k">"is_private"</span>, <span class="k">"created_at"</span> } }</pre>
+    <div class="codes"><span><b>400</b> name required / too long</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/albums</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Lists your albums with file counts.</div>
+    <pre>{ <span class="k">"albums"</span>: [{ ...<span class="k">"file_count"</span> }] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/albums/:id</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Album detail + its files. Owner or admin only.</div>
+    <pre>{ <span class="k">"album"</span>: { ...<span class="k">"share_url"</span> }, <span class="k">"files"</span>: [{ ...<span class="k">"url"</span> }] }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not owner/admin</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/albums/:id</span><span class="auth-tag">Session only</span></div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>name</td><td>string, optional</td></tr><tr><td>is_private</td><td>boolean, optional</td></tr></table>
+    <pre>{ <span class="k">"album"</span>: { ... } }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not owner/admin</span><span><b>400</b> empty name / nothing to update</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/albums/:id</span><span class="auth-tag">Session only</span></div>
+    <div class="endpoint-desc">Deletes the album. Files inside it are kept, just unassigned.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not owner/admin</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/a/:slug</span><span class="auth-tag">Optional auth</span></div>
+    <div class="endpoint-desc">Public gallery page (HTML). Private albums 403 unless you're the owner or staff.</div>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> private</span></div>
+  </div>
+
+  <!-- ══════════════════════ URLS ══════════════════════ -->
+  <h2 id="urls">Short URLs</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/urls</span><span class="auth-tag">Session or API key</span></div>
+    <table><tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+      <tr><td>destination</td><td>string</td><td>Must be a valid URL</td></tr>
+      <tr><td>custom_slug</td><td>string</td><td>Optional, 2–50 chars; falls back to random if taken</td></tr>
+      <tr><td>expires_in_days</td><td>number</td><td>Optional</td></tr>
+    </table>
+    <pre>{ ...<span class="k">"short_url"</span>: <span class="s">".../u/abc123"</span> }</pre>
+    <div class="codes"><span><b>400</b> missing/invalid destination, slug too short/long</span><span><b>409</b> custom slug taken</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/urls</span><span class="auth-tag">Session or API key</span></div>
+    <h3>Query</h3><table><tr><th>Param</th><th>Default</th></tr><tr><td>page</td><td>1</td></tr><tr><td>limit</td><td>20, max 100</td></tr></table>
+    <pre>{ <span class="k">"urls"</span>: [{ ...<span class="k">"short_url"</span> }] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/urls/:slug</span><span class="auth-tag">Session or API key</span></div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not creator/admin</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/urls/:slug/qr</span><span class="auth-tag">Session or API key</span></div>
+    <div class="endpoint-desc">QR code for the short URL as a data URL — drop it straight into an <code>&lt;img src&gt;</code>.</div>
+    <pre>{ <span class="k">"qr"</span>: <span class="s">"data:image/png;base64,..."</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not creator/admin</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/u/:slug</span><span class="auth-tag">No auth</span></div>
+    <div class="endpoint-desc">301 redirect to the destination URL. Plain text body (not JSON) on error.</div>
+    <div class="codes"><span><b>404</b> not found</span><span><b>410</b> expired</span></div>
+  </div>
+
+  <!-- ══════════════════════ PUBLIC PROFILE ══════════════════════ -->
+  <h2 id="profile-page">Public Profile</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/profile/:username</span><span class="auth-tag">Optional auth</span></div>
+    <div class="endpoint-desc">HTML gallery of a member's public (non-private) files, if they've enabled <code>profile_public</code>.</div>
+    <div class="codes"><span><b>404</b> user not found, banned, or hasn't posted anything you can see</span><span><b>403</b> profile set to private</span></div>
+  </div>
+
+  <!-- ══════════════════════ INVITES ══════════════════════ -->
+  <h2 id="invites">Invites</h2>
+  <p class="group-desc">Any member can generate invite codes and earns a storage bonus each time one is redeemed. Regular users cap out at 5 unused invites at a time; staff are unlimited.</p>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/invites</span><span class="auth-tag">Session or API key</span></div>
+    <pre>{ <span class="k">"invites"</span>: [{ <span class="k">"code"</span>, <span class="k">"used_by"</span>, <span class="k">"used_by_name"</span>, <span class="k">"used_at"</span>, <span class="k">"expires_at"</span>, <span class="k">"created_at"</span> }], <span class="k">"bonus_bytes"</span>: <span class="n">1073741824</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/invites</span><span class="auth-tag">Session or API key</span></div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>expires_in_days</td><td>number, optional</td></tr></table>
+    <pre>{ <span class="k">"invite"</span>: { <span class="k">"code"</span>: <span class="s">"NEON-4F2A"</span>, ... } }</pre>
+    <div class="codes"><span><b>429</b> already have 5 unused (non-staff)</span><span><b>403</b> email not verified</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/invites/:id</span><span class="auth-tag">Session or API key</span></div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>403</b> not creator/admin</span><span><b>400</b> already used</span></div>
+  </div>
+
+  <!-- ══════════════════════ ADMIN ══════════════════════ -->
+  <h2 id="admin-core">Admin — Users, Files, Stats</h2>
+  <p class="group-desc">Everything under <code>/api/admin/</code> requires staff (<code>admin</code> or <code>mod</code>) unless marked <b>admin only</b>. All use session-cookie auth.</p>
+
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/stats</span><span class="auth-tag">Staff</span></div>
+    <pre>{ <span class="k">"stats"</span>: { <span class="k">"totalUsers"</span>, <span class="k">"totalFiles"</span>, <span class="k">"totalSize"</span>, <span class="k">"formattedSize"</span>, <span class="k">"totalUrls"</span>, <span class="k">"viewsToday"</span>, <span class="k">"viewsAll"</span> },
+  <span class="k">"charts"</span>: { <span class="k">"viewsByDay"</span>, <span class="k">"uploadsByDay"</span> }, <span class="k">"topFiles"</span>, <span class="k">"recentActivity"</span>, <span class="k">"settings"</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/users</span><span class="auth-tag">Staff</span></div>
+    <h3>Query</h3><table><tr><th>Param</th></tr><tr><td>page, limit (max 100), q (search)</td></tr></table>
+    <pre>{ <span class="k">"users"</span>: [{ ...<span class="k">"storage_used_fmt"</span>, <span class="k">"storage_limit_fmt"</span> }], <span class="k">"total"</span>, <span class="k">"page"</span>, <span class="k">"pages"</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/users/:id</span><span class="auth-tag">Staff</span></div>
+    <pre>{ <span class="k">"user"</span>, <span class="k">"files"</span>, <span class="k">"invites"</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/admin/users/:id</span><span class="auth-tag">Admin only</span></div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>role</td><td>"user" / "mod" / "admin"</td></tr><tr><td>verified</td><td>boolean</td></tr><tr><td>storage_limit</td><td>number (bytes)</td></tr><tr><td>domain</td><td>string</td></tr></table>
+    <pre>{ <span class="k">"user"</span>: { ... } }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>400</b> can't demote yourself from admin, nothing to update</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/admin/users/:id/ban</span><span class="auth-tag">Admin only</span></div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>reason</td><td>string, optional</td></tr><tr><td>ban_ip</td><td>boolean — also bans their registration IP</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span>, <span class="k">"ip_banned"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>400</b> can't ban yourself or another admin</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/admin/users/:id/unban</span><span class="auth-tag">Admin only</span></div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/admin/users/:id</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Deletes the account, all their files (disk + DB), and their sessions. Irreversible.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span><span><b>400</b> can't delete yourself</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/files</span><span class="auth-tag">Staff</span></div>
+    <h3>Query</h3><table><tr><td>page, limit (max 100), q (search)</td></tr></table>
+    <pre>{ <span class="k">"files"</span>: [{ ...<span class="k">"size_fmt"</span> }], <span class="k">"total"</span>, <span class="k">"page"</span>, <span class="k">"pages"</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/admin/files/:id</span><span class="auth-tag">Staff</span></div>
+    <div class="endpoint-desc">Immediate, permanent delete (disk + DB) — unlike the user-facing delete, this does not go through trash.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>404</b> not found</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/analytics</span><span class="auth-tag">Staff</span></div>
+    <h3>Query</h3><table><tr><td>days (default 30, max 90)</td></tr></table>
+    <pre>{ <span class="k">"viewsByDay"</span>, <span class="k">"uploadsByDay"</span>, <span class="k">"topFiles"</span>, <span class="k">"days"</span> }</pre>
+  </div>
+
+  <h2 id="admin-invites">Admin — Invites &amp; Leaderboard</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/invites</span><span class="auth-tag">Staff</span></div>
+    <h3>Query</h3><table><tr><td>page (limit fixed at 50)</td></tr></table>
+    <pre>{ <span class="k">"invites"</span>: [{ ...<span class="k">"creator_name"</span>, <span class="k">"used_by_name"</span> }] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/admin/invites</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Bulk-generates invite codes attributed to you.</div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>count</td><td>number, max 50</td></tr><tr><td>expires_in_days</td><td>number, optional</td></tr></table>
+    <pre>{ <span class="k">"invites"</span>: [{ <span class="k">"code"</span>, ... }, ...] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/invite-tree</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">The full who-invited-who graph for the whole site, as a flat list with a <code>depth</code> field (client reconstructs the nested tree from <code>invited_by</code>). Deliberately admin-only, not staff — this is the one thing mods don't get.</div>
+    <pre>{ <span class="k">"tree"</span>: [{ <span class="k">"id"</span>, <span class="k">"username"</span>, <span class="k">"role"</span>, <span class="k">"invited_by"</span>, <span class="k">"depth"</span>, <span class="k">"banned"</span>, <span class="k">"created_at"</span> }] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/leaderboard</span><span class="auth-tag">Staff</span></div>
+    <div class="endpoint-desc">Ranks members by redeemed invites, with each person's total downstream network size.</div>
+    <pre>{ <span class="k">"leaderboard"</span>: [{ <span class="k">"id"</span>, <span class="k">"username"</span>, <span class="k">"role"</span>, <span class="k">"invites_used"</span>, <span class="k">"network_size"</span> }] }</pre>
+  </div>
+
+  <h2 id="admin-ip">Admin — IP Bans &amp; Logs</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/ip-bans</span><span class="auth-tag">Staff</span></div>
+    <pre>{ <span class="k">"bans"</span>: [{ <span class="k">"ip"</span>, <span class="k">"reason"</span>, <span class="k">"banned_by_name"</span>, <span class="k">"created_at"</span> }] }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/admin/ip-bans</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Blocks all traffic from an IP — everything except <code>/api/auth/*</code> (excluding registration) and <code>/api/admin/*</code>, and staff sessions are always exempt so an admin can never lock themselves out.</div>
+    <table><tr><th>Field</th><th>Type</th></tr><tr><td>ip</td><td>string, required</td></tr><tr><td>reason</td><td>string, optional</td></tr></table>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> IP required</span></div>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-DELETE">DELETE</span><span class="path">/api/admin/ip-bans/:ip</span><span class="auth-tag">Admin only</span></div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/ip-logs</span><span class="auth-tag">Staff</span></div>
+    <div class="endpoint-desc">Recent registration/login/failed-login/blocked-registration events, plus any IPs that ended up with more than one account.</div>
+    <h3>Query</h3><table><tr><td>limit (default 200, max 500)</td></tr></table>
+    <pre>{ <span class="k">"log"</span>: [{ <span class="k">"event"</span>, <span class="k">"username"</span>, <span class="k">"ip"</span>, <span class="k">"user_agent"</span>, <span class="k">"detail"</span>, <span class="k">"created_at"</span> }],
+  <span class="k">"duplicates"</span>: [{ <span class="k">"ip"</span>, <span class="k">"n"</span>, <span class="k">"usernames"</span> }] }</pre>
+  </div>
+
+  <h2 id="admin-audit">Admin — Audit Log</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/audit-log</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Who did what: user bans/unbans/deletes/role changes, file deletes, settings changes, and IP bans — each with the acting admin, target, and a detail string. Admin-only, not staff — this is oversight of what admins/mods have been doing, distinct from the member-facing IP activity log above.</div>
+    <h3>Query</h3><table><tr><td>page (limit fixed at 50)</td></tr></table>
+    <pre>{ <span class="k">"log"</span>: [{ <span class="k">"action"</span>, <span class="k">"actor_name"</span>, <span class="k">"target_type"</span>, <span class="k">"target_id"</span>, <span class="k">"detail"</span>, <span class="k">"created_at"</span> }],
+  <span class="k">"total"</span>, <span class="k">"page"</span>, <span class="k">"pages"</span> }</pre>
+    <p><code>action</code> is one of: <code>user_ban</code>, <code>user_unban</code>, <code>user_delete</code>, <code>user_update</code>, <code>file_delete</code>, <code>settings_update</code>, <code>ip_ban</code>, <code>ip_unban</code>.</p>
+  </div>
+
+  <h2 id="admin-settings">Admin — Settings</h2>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-GET">GET</span><span class="path">/api/admin/settings</span><span class="auth-tag">Admin only</span></div>
+    <pre>{ <span class="k">"settings"</span>: { <span class="k">"site_name"</span>, <span class="k">"max_file_size"</span>, <span class="k">"allowed_types"</span>, <span class="k">"default_storage_limit"</span>, <span class="k">"maintenance"</span>,
+  <span class="k">"discord_webhook_url"</span>, <span class="k">"referral_bonus_bytes"</span>, <span class="k">"trash_retention_days"</span>,
+  <span class="k">"require_email_verification"</span>,
+  <span class="k">"virus_scan_enabled"</span>, <span class="k">"virus_scan_required"</span>, <span class="k">"clamav_host"</span>, <span class="k">"clamav_port"</span> } }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-PATCH">PATCH</span><span class="path">/api/admin/settings</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Send only the keys you want to change — same shape as the GET response above.</div>
+    <pre>{ <span class="k">"settings"</span>: { ... } }</pre>
+  </div>
+  <div class="endpoint">
+    <div class="endpoint-head"><span class="method method-POST">POST</span><span class="path">/api/admin/settings/test-webhook</span><span class="auth-tag">Admin only</span></div>
+    <div class="endpoint-desc">Sends a test ping to the configured Discord webhook.</div>
+    <pre>{ <span class="k">"success"</span>: <span class="n">true</span> }</pre>
+    <div class="codes"><span><b>400</b> no webhook URL configured</span></div>
+  </div>
+
+</main>
+</div>
+</body>
+</html>

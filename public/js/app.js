@@ -2,6 +2,15 @@
 let currentUser = null;
 let currentPage = 'dashboard';
 let uploadedFileUrl = '';
+let siteConfigPromise = null;
+// Whether the server currently enforces email verification — the unverified
+// lockout below is a UI reflection of a server-side gate, and the server can
+// have it toggled off (Settings → Access Control), so the client needs to
+// know that too instead of assuming it's always on.
+function getSiteConfig(){
+  if (!siteConfigPromise) siteConfigPromise = api('GET','/api/public/stats').catch(()=>({require_email_verification:true}));
+  return siteConfigPromise;
+}
 
 // ── API ───────────────────────────────────────────────────────────────────────
 async function api(method, path, body) {
@@ -14,19 +23,19 @@ async function api(method, path, body) {
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
-function showLogin() {
-  document.getElementById('login-form').style.display = '';
-  document.getElementById('register-form').style.display = 'none';
-  document.getElementById('twofa-form').style.display = 'none';
-  document.getElementById('auth-subtitle').textContent = 'Invite-only file hosting';
+const AUTH_FORMS=['login-form','register-form','twofa-form','forgot-form','reset-form'];
+function showAuthForm(id,subtitle){
+  AUTH_FORMS.forEach(f=>document.getElementById(f).style.display=(f===id?'':'none'));
+  document.getElementById('auth-subtitle').textContent=subtitle;
   clearAuthError();
 }
-function showRegister() {
-  document.getElementById('login-form').style.display = 'none';
-  document.getElementById('register-form').style.display = '';
-  document.getElementById('twofa-form').style.display = 'none';
-  document.getElementById('auth-subtitle').textContent = 'Create your account';
-  clearAuthError();
+function showLogin() { showAuthForm('login-form','Invite-only file hosting'); }
+function showRegister() { showAuthForm('register-form','Create your account'); }
+function showForgot() { showAuthForm('forgot-form','Reset your password'); }
+function showReset() {
+  showAuthForm('reset-form','Enter your reset code');
+  const email=document.getElementById('forgot-email').value.trim();
+  if (email) document.getElementById('reset-email').value=email;
 }
 function setAuthError(msg) { const el=document.getElementById('auth-error'); el.textContent=msg; el.style.display=''; }
 function clearAuthError() { document.getElementById('auth-error').style.display='none'; }
@@ -42,10 +51,7 @@ async function doLogin() {
     const d=await api('POST','/api/auth/login',{username,password});
     if (d.requires_2fa) {
       pendingTwoFactorToken = d.pending_token;
-      document.getElementById('login-form').style.display='none';
-      document.getElementById('register-form').style.display='none';
-      document.getElementById('twofa-form').style.display='';
-      document.getElementById('auth-subtitle').textContent='Two-factor verification';
+      showAuthForm('twofa-form','Two-factor verification');
       document.getElementById('twofa-code').focus();
       return;
     }
@@ -59,6 +65,28 @@ async function doTwoFactorLogin() {
   if (!code) return setAuthError('Enter your 6-digit code');
   try { const d=await api('POST','/api/auth/2fa/login',{pending_token:pendingTwoFactorToken,code}); currentUser=d.user; showApp(); }
   catch(e){ setAuthError(e.message); }
+}
+async function doForgotPassword() {
+  clearAuthError();
+  const email=document.getElementById('forgot-email').value.trim();
+  if (!email) return setAuthError('Enter your email');
+  try {
+    const d=await api('POST','/api/auth/forgot-password',{email});
+    toast(d.message||'If that email is registered, a reset code has been sent.','success');
+    showReset();
+  } catch(e){ setAuthError(e.message); }
+}
+async function doResetPassword() {
+  clearAuthError();
+  const email=document.getElementById('reset-email').value.trim();
+  const code=document.getElementById('reset-code').value.trim();
+  const new_password=document.getElementById('reset-newpass').value;
+  if (!email||!code||!new_password) return setAuthError('All fields required');
+  try {
+    await api('POST','/api/auth/reset-password',{email,code,new_password});
+    toast('Password reset — sign in with your new password','success');
+    showLogin();
+  } catch(e){ setAuthError(e.message); }
 }
 async function doRegister() {
   clearAuthError();
@@ -81,10 +109,11 @@ async function doLogout() {
 document.addEventListener('keydown',(e)=>{
   const auth=document.getElementById('auth-screen');
   if (auth&&auth.style.display!=='none'&&e.key==='Enter') {
-    const reg=document.getElementById('register-form');
-    const twofa=document.getElementById('twofa-form');
-    if (twofa&&twofa.style.display!=='none') doTwoFactorLogin();
-    else if (reg&&reg.style.display!=='none') doRegister();
+    const visible=id=>{const el=document.getElementById(id);return el&&el.style.display!=='none';};
+    if (visible('twofa-form')) doTwoFactorLogin();
+    else if (visible('forgot-form')) doForgotPassword();
+    else if (visible('reset-form')) doResetPassword();
+    else if (visible('register-form')) doRegister();
     else doLogin();
   }
   if (e.key==='u'&&!e.target.matches('input,textarea,select')) openUpload();
@@ -113,7 +142,7 @@ async function init() {
   catch { document.getElementById('auth-screen').style.display='flex'; document.getElementById('app-screen').style.display='none'; }
 }
 
-function showApp() {
+async function showApp() {
   document.getElementById('auth-screen').style.display='none';
   document.getElementById('app-screen').style.display='flex';
   document.getElementById('sidebar-username').textContent=currentUser.username;
@@ -121,37 +150,34 @@ function showApp() {
   document.getElementById('sidebar-avatar').textContent=currentUser.username[0].toUpperCase();
   const adminNav=document.getElementById('admin-nav');
   if (adminNav) adminNav.style.display=['admin','mod'].includes(currentUser.role)?'':'none';
-  renderVerifyBanner();
+  const cfg=await getSiteConfig();
+  currentUser.__verificationRequired=cfg.require_email_verification!==false;
+  applyVerificationLock();
   navigate('dashboard');
 }
 
-// ── Email verification banner ───────────────────────────────────────────────────
-function renderVerifyBanner(){
-  const el=document.getElementById('verify-banner');
-  if (!currentUser||currentUser.verified){ el.style.display='none'; return; }
-  el.style.display='flex';
-  el.innerHTML=`
-    <span>✉ Verify your email — we sent a 6-digit code to <strong>${currentUser.email}</strong>.</span>
-    <input type="text" id="vb-code" placeholder="123456" maxlength="6" inputmode="numeric">
-    <button class="btn btn-sm btn-primary" onclick="vbVerify()">Verify</button>
-    <button class="btn btn-sm btn-ghost" onclick="vbResend()">Resend code</button>
-  `;
-  window.vbVerify=async()=>{
-    const code=document.getElementById('vb-code').value.trim();
-    if (!code) return toast('Enter the code first','error');
-    try{ await api('POST','/api/auth/verify-email',{code}); currentUser.verified=1; renderVerifyBanner(); toast('Email verified!','success'); }
-    catch(e){ toast(e.message,'error'); }
-  };
-  window.vbResend=async()=>{
-    try{ const r=await api('POST','/api/auth/resend-verification',{}); toast(r.emailed?'Code resent — check your email':'Code regenerated — check the server console (no email configured)','info'); }
-    catch(e){ toast(e.message,'error'); }
-  };
+// An unverified account is blocked server-side from every endpoint except
+// verify-email/resend-verification/me/logout (when verification is required
+// at all) — this just keeps the UI honest about that instead of presenting
+// nav items and buttons that would 403.
+function isLocked(){ return currentUser && !currentUser.verified && currentUser.__verificationRequired; }
+function applyVerificationLock(){
+  const locked=isLocked();
+  document.querySelectorAll('.nav-item').forEach(el=>{
+    el.style.opacity=locked?'0.4':'';
+    el.style.pointerEvents=locked?'none':'';
+  });
+  const search=document.getElementById('topbar-search');
+  if (search) search.style.display=locked?'none':'';
+  const uploadBtn=document.getElementById('topbar-upload-btn');
+  if (uploadBtn) uploadBtn.style.display=locked?'none':'';
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────────
-const PAGE_TITLES={dashboard:'Dashboard',files:'My Files',urls:'Short URLs',albums:'Albums',analytics:'Analytics',invites:'Invites',sharex:'ShareX Setup',settings:'Settings',admin:'Admin Panel'};
+const PAGE_TITLES={dashboard:'Dashboard',files:'My Files',urls:'Short URLs',albums:'Albums',analytics:'Analytics',invites:'Invites',sharex:'ShareX Setup',settings:'Settings',admin:'Admin Panel','verify-required':'Verify Email'};
 function navigate(page) {
-  if (page==='admin'&&currentUser&&!['admin','mod'].includes(currentUser.role)) page='dashboard';
+  if (isLocked()) page='verify-required';
+  else if (page==='admin'&&currentUser&&!['admin','mod'].includes(currentUser.role)) page='dashboard';
   currentPage=page;
   document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   document.getElementById('topbar-title').textContent=PAGE_TITLES[page]||page;
@@ -449,11 +475,11 @@ const PAGES={
           <div class="form-group" style="display:flex;align-items:center;gap:8px;margin-top:16px"><input type="checkbox" id="s-pubprofile" ${u.profile_public?'checked':''} style="width:auto" onchange="toggleProfilePublic(this.checked)"><label style="margin:0" for="s-pubprofile">Public profile page</label></div>
           <div class="hint">When on, your non-private files are visible at <span class="mono">/profile/${u.username}</span></div>
         </div>
-        <div class="card"><div class="card-title">Change Password</div><div class="form-group"><label>Current Password</label><input type="password" placeholder="••••••••"></div><div class="form-group"><label>New Password</label><input type="password" placeholder="min 8 characters"></div><div class="form-group"><label>Confirm</label><input type="password" placeholder="••••••••"></div><button class="btn btn-primary" onclick="toast('Password change coming soon','info')">Update Password</button></div>
+        <div class="card"><div class="card-title">Change Password</div><div class="form-group"><label>Current Password</label><input type="password" id="pw-current" placeholder="••••••••" autocomplete="current-password"></div><div class="form-group"><label>New Password</label><input type="password" id="pw-new" placeholder="min 8 characters" autocomplete="new-password"></div><div class="form-group"><label>Confirm</label><input type="password" id="pw-confirm" placeholder="••••••••" autocomplete="new-password"></div><button class="btn btn-primary" onclick="changePassword()">Update Password</button></div>
       </div>
       <div class="card mt-16"><div class="card-title">Email Verification</div>
         <div class="flex" style="justify-content:space-between">
-          <div><div style="font-size:13px;color:var(--text2)">Status: ${u.verified?badge('Verified','green'):badge('Unverified','amber')}</div><div class="hint">${u.verified?'Your email is confirmed.':'Uploading and creating invites requires a verified email.'}</div></div>
+          <div><div style="font-size:13px;color:var(--text2)">Status: ${u.verified?badge('Verified','green'):badge('Unverified','amber')}</div><div class="hint">${u.verified?'Your email is confirmed.':'Verification isn\'t required on this site right now, but you can still confirm your email below.'}</div></div>
           ${u.verified?'':'<button class="btn btn-primary btn-sm" onclick="settingsResendCode()">Resend code</button>'}
         </div>
         ${u.verified?'':`<div class="form-row mt-16"><div class="form-group" style="margin-bottom:0"><input type="text" id="settings-verify-code" placeholder="123456" maxlength="6" inputmode="numeric" style="letter-spacing:3px;text-align:center"></div><button class="btn btn-primary" onclick="settingsVerifyCode()">Verify</button></div>`}
@@ -465,13 +491,26 @@ const PAGES={
         </div>
       </div>
       <div class="card mt-16"><div class="card-title">Discord Embed</div>
-        <div class="hint mb-16">Customize how your file links look when pasted in Discord — the link-preview card, and how your uploads/joins appear in the site's Discord notification feed (if an admin has one configured). Use <span class="mono">{filename}</span>, <span class="mono">{size}</span>, <span class="mono">{uploader}</span> in the title/description.</div>
+        <div class="hint mb-16">Customize how your file links look when pasted in Discord — the link-preview card, and how your uploads/joins appear in the site's Discord notification feed (if an admin has one configured). Use <span class="mono">{filename}</span>, <span class="mono">{size}</span>, <span class="mono">{uploader}</span> in the title/description. Footer, author link/icon, timestamp, and image style only affect the notification feed, not the link-preview card.</div>
         <div class="form-group" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="em-enabled" ${u.embed_enabled?'checked':''} style="width:auto" onchange="embedPreview()"><label style="margin:0" for="em-enabled">Use custom embed</label></div>
         <div class="two-col">
           <div>
             <div class="form-group"><label>Title</label><input type="text" id="em-title" maxlength="100" placeholder="${escapeHtmlJs(u.username)}'s upload" value="${escapeHtmlJs(u.embed_title||'')}" oninput="embedPreview()"></div>
             <div class="form-group"><label>Description</label><input type="text" id="em-desc" maxlength="200" placeholder="{filename} — {size}" value="${escapeHtmlJs(u.embed_description||'')}" oninput="embedPreview()"></div>
-            <div class="form-row"><div class="form-group"><label>Color</label><input type="color" id="em-color" value="${u.embed_color||'#6c6cff'}" style="width:100%;padding:4px;height:38px" oninput="embedPreview()"></div><div class="form-group"><label>Site name</label><input type="text" id="em-sitename" maxlength="50" placeholder="px.host" value="${escapeHtmlJs(u.embed_site_name||'')}" oninput="embedPreview()"></div></div>
+            <div class="form-row">
+              <div class="form-group"><label>Color</label><input type="color" id="em-color" value="${u.embed_color||'#6c6cff'}" style="width:100%;padding:4px;height:38px" oninput="embedPreview()" ${u.embed_random_color?'disabled':''}></div>
+              <div class="form-group"><label>Site name</label><input type="text" id="em-sitename" maxlength="50" placeholder="px.host" value="${escapeHtmlJs(u.embed_site_name||'')}" oninput="embedPreview()"></div>
+            </div>
+            <div class="form-group" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="em-randomcolor" ${u.embed_random_color?'checked':''} style="width:auto" onchange="document.getElementById('em-color').disabled=this.checked;embedPreview()"><label style="margin:0" for="em-randomcolor">Random color on every view</label></div>
+            <div class="form-group"><label>Footer text</label><input type="text" id="em-footer" maxlength="50" placeholder="px.host" value="${escapeHtmlJs(u.embed_footer_text||'')}" oninput="embedPreview()"></div>
+            <div class="form-row">
+              <div class="form-group"><label>Author link URL</label><input type="text" id="em-authorurl" placeholder="https://..." value="${escapeHtmlJs(u.embed_author_url||'')}" oninput="embedPreview()"></div>
+              <div class="form-group"><label>Author icon URL</label><input type="text" id="em-authoricon" placeholder="https://..." value="${escapeHtmlJs(u.embed_author_icon||'')}" oninput="embedPreview()"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Upload image style</label><select id="em-imgstyle" onchange="embedPreview()"><option value="thumbnail"${u.embed_image_style!=='large'?' selected':''}>Small thumbnail</option><option value="large"${u.embed_image_style==='large'?' selected':''}>Large image</option></select></div>
+              <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:9px"><div style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="em-timestamp" ${u.embed_show_timestamp!==0?'checked':''} style="width:auto" onchange="embedPreview()"><label style="margin:0" for="em-timestamp">Show timestamp</label></div></div>
+            </div>
             <button class="btn btn-primary" onclick="saveEmbed()">Save Embed Settings</button>
           </div>
           <div>
@@ -481,22 +520,68 @@ const PAGES={
         </div>
       </div>
       <div class="card mt-16"><div class="card-title">API Access</div><div class="form-group"><label>API Key</label><div class="flex gap-8"><input type="text" value="${u.api_key}" readonly style="font-family:var(--mono);font-size:12px"><button class="btn" onclick="copy('${u.api_key}','API key')">Copy</button></div><div class="hint">Use as the X-Api-Key header in API requests.</div></div><button class="btn btn-danger btn-sm" onclick="regenApiKey()">Regenerate API Key</button></div>
+      <div class="card mt-16"><div class="card-title">Active Sessions</div><div id="sessions-list"><div class="hint">Loading…</div></div></div>
       <div class="card mt-16" style="border-color:rgba(239,68,68,0.3)"><div class="card-title" style="color:var(--red)">Danger Zone</div><p style="font-size:13px;color:var(--text2);margin-bottom:16px">Permanently delete your account and all files.</p><button class="btn btn-danger" onclick="alert('Contact an admin to delete your account.')">Delete Account</button></div>`;
     window.toggleProfilePublic=async(checked)=>{try{await api('PATCH','/api/auth/profile',{profile_public:checked});toast(checked?'Profile is now public':'Profile is now private','success');}catch(e){toast(e.message,'error');document.getElementById('s-pubprofile').checked=!checked;}};
+    window.changePassword=async()=>{
+      const current_password=document.getElementById('pw-current').value;
+      const new_password=document.getElementById('pw-new').value;
+      const confirm=document.getElementById('pw-confirm').value;
+      if(!current_password||!new_password) return toast('Fill in all fields','error');
+      if(new_password!==confirm) return toast('New passwords do not match','error');
+      try{
+        await api('PATCH','/api/auth/password',{current_password,new_password});
+        toast('Password updated — other devices have been signed out','success');
+        document.getElementById('pw-current').value='';
+        document.getElementById('pw-new').value='';
+        document.getElementById('pw-confirm').value='';
+        loadSessions();
+      }catch(e){ toast(e.message,'error'); }
+    };
+    async function loadSessions(){
+      try{
+        const d=await api('GET','/api/auth/sessions');
+        document.getElementById('sessions-list').innerHTML=d.sessions.length?d.sessions.map(s=>`
+          <div class="flex-between" style="padding:10px 0;border-bottom:1px solid var(--border)">
+            <div>
+              <div style="font-size:13px;font-weight:500">${s.ip||'Unknown IP'} ${s.current?badge('This device','accent'):''}</div>
+              <div class="hint" style="margin-top:2px">${(s.user_agent||'Unknown device').slice(0,80)} · since ${fmtDate(s.created_at)}</div>
+            </div>
+            <button class="btn btn-sm btn-danger" onclick="revokeSession('${s.id}')">Revoke</button>
+          </div>`).join(''):'<div class="hint">No active sessions</div>';
+      }catch(e){ document.getElementById('sessions-list').innerHTML=`<div class="hint">Failed to load: ${e.message}</div>`; }
+    }
+    window.revokeSession=async(id)=>{
+      try{ await api('DELETE',`/api/auth/sessions/${id}`); toast('Session revoked','success'); loadSessions(); }
+      catch(e){ toast(e.message,'error'); }
+    };
+    loadSessions();
     window.embedPreview=()=>{
       const enabled=document.getElementById('em-enabled').checked;
+      const randomColor=document.getElementById('em-randomcolor').checked;
       const titleRaw=document.getElementById('em-title').value||`${u.username}'s upload`;
       const descRaw=document.getElementById('em-desc').value||'Shared via px.host — 2.4 MB';
-      const color=document.getElementById('em-color').value||'#6c6cff';
+      const color=randomColor?'#'+Math.floor(Math.random()*0xffffff).toString(16).padStart(6,'0'):(document.getElementById('em-color').value||'#6c6cff');
       const siteName=document.getElementById('em-sitename').value||'px.host';
+      const footer=document.getElementById('em-footer').value||'px.host';
+      const showTimestamp=document.getElementById('em-timestamp').checked;
+      const imgStyle=document.getElementById('em-imgstyle').value;
+      const authorIcon=document.getElementById('em-authoricon').value;
       const vars={filename:'example.png',size:'2.4 MB',uploader:u.username};
       const title=escapeHtmlJs(applyEmbedTemplateJs(titleRaw,vars));
       const desc=escapeHtmlJs(applyEmbedTemplateJs(descRaw,vars));
+      const thumbHtml=enabled&&imgStyle==='thumbnail'?'<div class="discord-embed-thumb">🖼</div>':'';
+      const iconHtml=enabled&&authorIcon?`<img class="discord-embed-icon" src="${escapeHtmlJs(authorIcon)}">`:'';
       document.getElementById('embed-preview-box').innerHTML=`
         <div class="discord-embed" style="border-left-color:${enabled?color:'#6c6cff'}">
-          <div class="discord-embed-site">${escapeHtmlJs(enabled?siteName:'px.host')}</div>
-          <div class="discord-embed-title">${enabled?title:'example.png'}</div>
-          <div class="discord-embed-desc">${enabled?desc:'Shared via px.host — 2.4 MB'}</div>
+          <div class="discord-embed-body">
+            <div class="discord-embed-site">${iconHtml}${escapeHtmlJs(enabled?siteName:'px.host')}</div>
+            <div class="discord-embed-title">${enabled?title:'example.png'}</div>
+            <div class="discord-embed-desc">${enabled?desc:'Shared via px.host — 2.4 MB'}</div>
+            ${enabled&&imgStyle==='large'?'<div class="discord-embed-largeimg">🖼 large image</div>':''}
+            ${(!enabled||showTimestamp)?`<div class="discord-embed-footer">${escapeHtmlJs(enabled?footer:'px.host')} • Today</div>`:''}
+          </div>
+          ${thumbHtml}
         </div>`;
     };
     window.saveEmbed=async()=>{
@@ -507,6 +592,12 @@ const PAGES={
           embed_description:document.getElementById('em-desc').value,
           embed_color:document.getElementById('em-color').value,
           embed_site_name:document.getElementById('em-sitename').value,
+          embed_random_color:document.getElementById('em-randomcolor').checked,
+          embed_footer_text:document.getElementById('em-footer').value,
+          embed_author_url:document.getElementById('em-authorurl').value,
+          embed_author_icon:document.getElementById('em-authoricon').value,
+          embed_image_style:document.getElementById('em-imgstyle').value,
+          embed_show_timestamp:document.getElementById('em-timestamp').checked,
         });
         toast('Embed settings saved','success');
       }catch(e){ toast(e.message,'error'); }
@@ -553,8 +644,8 @@ const PAGES={
       return;
     }
     let tab='overview';
-    const tabLabels={'invite-tree':'Invite Tree','ip-bans':'IP Bans','ip-logs':'IP Logs'};
-    const tabs=['overview','users','files','invites','leaderboard',...(currentUser.role==='admin'?['invite-tree']:[]),'ip-bans','ip-logs','settings'];
+    const tabLabels={'invite-tree':'Invite Tree','ip-bans':'IP Bans','ip-logs':'IP Logs','audit-log':'Audit Log'};
+    const tabs=['overview','users','files','invites','leaderboard',...(currentUser.role==='admin'?['invite-tree']:[]),'ip-bans','ip-logs',...(currentUser.role==='admin'?['audit-log']:[]),'settings'];
     function tabBar(){return`<div class="tab-bar">${tabs.map(t=>`<button class="tab-btn${tab===t?' active':''}" onclick="sw('${t}')">${tabLabels[t]||t.charAt(0).toUpperCase()+t.slice(1)}</button>`).join('')}</div>`;}
     window.sw=(t)=>{tab=t;go();};
     async function go(){
@@ -566,6 +657,7 @@ const PAGES={
       else if(tab==='invite-tree')await at();
       else if(tab==='ip-bans')await ib();
       else if(tab==='ip-logs')await il();
+      else if(tab==='audit-log')await al_();
       else if(tab==='settings')await as_();
     }
 
@@ -680,25 +772,75 @@ const PAGES={
       window.banDupIp=async(ip)=>{const reason=prompt('Reason for banning '+ip+':');if(reason===null)return;try{await api('POST','/api/admin/ip-bans',{ip,reason});toast('IP banned','success');il();}catch(e){toast(e.message,'error');}};
     }
 
+    async function al_(page=1){
+      const d=await api('GET',`/api/admin/audit-log?page=${page}`);
+      const actionBadge=(a)=>{const map={user_ban:'red',user_unban:'green',user_delete:'red',user_update:'accent',file_delete:'red',settings_update:'amber',ip_ban:'red',ip_unban:'green'};return badge(a.replace('_',' '),map[a]||'gray');};
+      document.getElementById('content').innerHTML=tabBar()+`
+        <div class="section-header"><div class="section-title">Audit Log</div><div style="font-size:13px;color:var(--text2)">${d.total} entries</div></div>
+        <div class="card" style="padding:0"><div class="table-wrap"><table><thead><tr><th>Action</th><th>By</th><th>Target</th><th>Detail</th><th>Time</th></tr></thead><tbody>${d.log.length?d.log.map(l=>`<tr><td>${actionBadge(l.action)}</td><td>${l.actor_name||'<span style="color:var(--text3)">—</span>'}</td><td class="mono" style="font-size:11px">${l.target_type?`${l.target_type}:${(l.target_id||'').slice(0,8)}`:'—'}</td><td style="color:var(--text2);font-size:12px;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${l.detail||''}</td><td>${fmtDate(l.created_at)}</td></tr>`).join(''):'<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text3)">No admin actions logged yet</td></tr>'}</tbody></table></div></div>
+        <div class="pagination"><button class="page-btn" onclick="al_(${page-1})" ${page<=1?'disabled':''}>←</button><span style="font-size:13px;color:var(--text2)">Page ${page} of ${d.pages||1}</span><button class="page-btn" onclick="al_(${page+1})" ${page>=d.pages?'disabled':''}>→</button></div>`;
+    }
+    window.al_=al_;
+
     async function as_(){
       const d=await api('GET','/api/admin/settings');const s=d.settings;
       document.getElementById('content').innerHTML=tabBar()+`
         <div class="section-title mb-24">Site Settings</div>
         <div class="two-col">
           <div class="card"><div class="card-title">General</div><div class="form-group"><label>Site Name</label><input type="text" id="s-name" value="${s.site_name||''}"></div><div class="form-group"><label>Max File Size (bytes)</label><input type="number" id="s-maxsize" value="${s.max_file_size||104857600}"><div class="hint">100 MB = 104857600</div></div><div class="form-group"><label>Allowed MIME Types</label><input type="text" id="s-types" value="${s.allowed_types||'*'}"><div class="hint">* = all, or: image/*,video/*</div></div></div>
-          <div class="card"><div class="card-title">Access Control</div><div class="form-group"><label>Default Storage Limit (bytes)</label><input type="number" id="s-storage" value="${s.default_storage_limit||5368709120}"><div class="hint">Applied to new accounts on registration. 5 GB = 5368709120</div></div><div class="hint" style="margin-bottom:16px">This site is invite-only — every account (besides the first, who becomes admin) must register with a valid invite code. There is no bypass.</div><div class="form-group" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="s-multiacct" ${s.restrict_multi_account!=='false'?'checked':''} style="width:auto"><label style="margin:0" for="s-multiacct">One account per IP (blocks re-registration from a network that already has an account)</label></div><div class="form-group" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="s-emailverify" ${s.require_email_verification!=='false'?'checked':''} style="width:auto"><label style="margin:0" for="s-emailverify">Require email verification before uploading or creating invites</label></div><div class="form-group" style="display:flex;align-items:center;gap:10px;padding:12px;background:var(--red-dim);border-radius:var(--r)"><input type="checkbox" id="s-maint" ${s.maintenance==='true'?'checked':''} style="width:auto"><label style="margin:0;color:var(--red)" for="s-maint">⚠ Maintenance mode (blocks all visitors)</label></div></div>
+          <div class="card"><div class="card-title">Access Control</div><div class="form-group"><label>Default Storage Limit (bytes)</label><input type="number" id="s-storage" value="${s.default_storage_limit||5368709120}"><div class="hint">Applied to new accounts on registration. 5 GB = 5368709120</div></div><div class="hint" style="margin-bottom:16px">This site is invite-only — every account (besides the first, who becomes admin) must register with a valid invite code. There is no bypass.</div><div class="form-group" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="s-emailverify" ${s.require_email_verification!=='false'?'checked':''} style="width:auto"><label style="margin:0" for="s-emailverify">Require email verification — unverified accounts can't use the site at all beyond verifying and logging out</label></div><div class="form-group" style="display:flex;align-items:center;gap:10px;padding:12px;background:var(--red-dim);border-radius:var(--r)"><input type="checkbox" id="s-maint" ${s.maintenance==='true'?'checked':''} style="width:auto"><label style="margin:0;color:var(--red)" for="s-maint">⚠ Maintenance mode (blocks all visitors)</label></div></div>
         </div>
         <div class="two-col mt-16">
           <div class="card"><div class="card-title">Referrals & Trash</div><div class="form-group"><label>Referral Storage Bonus (bytes)</label><input type="number" id="s-refbonus" value="${s.referral_bonus_bytes||0}"><div class="hint">Awarded to the inviter each time their invite is redeemed. 1 GB = 1073741824</div></div><div class="form-group"><label>Trash Retention (days)</label><input type="number" id="s-trashdays" value="${s.trash_retention_days||30}"><div class="hint">Trashed files are permanently purged after this many days.</div></div></div>
           <div class="card"><div class="card-title">Discord Webhook</div><div class="form-group"><label>Webhook URL</label><input type="text" id="s-webhook" value="${s.discord_webhook_url||''}" placeholder="https://discord.com/api/webhooks/..."><div class="hint">Posts a message on new signups and uploads. Leave empty to disable.</div></div><button class="btn btn-sm" onclick="testWebhook()">Send test message</button></div>
         </div>
+        <div class="card mt-16"><div class="card-title">Virus Scanning</div><div class="hint mb-16">Scans uploads against a ClamAV daemon (clamd) — install and run ClamAV separately, this only connects to it. Uploads are allowed through unscanned if the scanner is unreachable, unless "Required" is on.</div>
+          <div class="form-group" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="s-vsenabled" ${s.virus_scan_enabled==='true'?'checked':''} style="width:auto"><label style="margin:0" for="s-vsenabled">Scan uploads with ClamAV</label></div>
+          <div class="form-group" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="s-vsrequired" ${s.virus_scan_required==='true'?'checked':''} style="width:auto"><label style="margin:0" for="s-vsrequired">Required — reject uploads if the scanner is unreachable</label></div>
+          <div class="form-row"><div class="form-group"><label>ClamAV Host</label><input type="text" id="s-vshost" value="${s.clamav_host||'127.0.0.1'}"></div><div class="form-group"><label>ClamAV Port</label><input type="number" id="s-vsport" value="${s.clamav_port||3310}"></div></div>
+        </div>
         <div class="mt-16"><button class="btn btn-primary" onclick="saveSett()">Save Settings</button></div>`;
-      window.saveSett=async()=>{try{await api('PATCH','/api/admin/settings',{site_name:document.getElementById('s-name').value,max_file_size:document.getElementById('s-maxsize').value,allowed_types:document.getElementById('s-types').value,default_storage_limit:document.getElementById('s-storage').value,maintenance:document.getElementById('s-maint').checked?'true':'false',restrict_multi_account:document.getElementById('s-multiacct').checked?'true':'false',require_email_verification:document.getElementById('s-emailverify').checked?'true':'false',referral_bonus_bytes:document.getElementById('s-refbonus').value,trash_retention_days:document.getElementById('s-trashdays').value,discord_webhook_url:document.getElementById('s-webhook').value});toast('Saved','success');}catch(e){toast(e.message,'error');}};
+      window.saveSett=async()=>{try{await api('PATCH','/api/admin/settings',{site_name:document.getElementById('s-name').value,max_file_size:document.getElementById('s-maxsize').value,allowed_types:document.getElementById('s-types').value,default_storage_limit:document.getElementById('s-storage').value,maintenance:document.getElementById('s-maint').checked?'true':'false',require_email_verification:document.getElementById('s-emailverify').checked?'true':'false',referral_bonus_bytes:document.getElementById('s-refbonus').value,trash_retention_days:document.getElementById('s-trashdays').value,discord_webhook_url:document.getElementById('s-webhook').value,virus_scan_enabled:document.getElementById('s-vsenabled').checked?'true':'false',virus_scan_required:document.getElementById('s-vsrequired').checked?'true':'false',clamav_host:document.getElementById('s-vshost').value,clamav_port:document.getElementById('s-vsport').value});toast('Saved','success');}catch(e){toast(e.message,'error');}};
       window.testWebhook=async()=>{try{await api('POST','/api/admin/settings/test-webhook',{});toast('Test message sent','success');}catch(e){toast(e.message,'error');}};
     }
 
     go();
   },
+};
+
+// Unverified accounts can't reach anything else on the site (server-enforced —
+// this page is just the honest reflection of that in the UI, not the gate
+// itself). Needs nothing beyond the 4 endpoints the server still allows for
+// an unverified session: me, logout, verify-email, resend-verification.
+PAGES['verify-required'] = async () => {
+  document.getElementById('content').innerHTML = `
+    <div style="max-width:440px;margin:60px auto;text-align:center">
+      <div style="font-size:40px;margin-bottom:16px">✉</div>
+      <div class="section-title" style="margin-bottom:8px">Verify your email</div>
+      <p style="color:var(--text2);font-size:14px;margin-bottom:24px">We sent a 6-digit code to <strong>${currentUser.email}</strong>. Nothing else on px.host works until it's confirmed — uploads, invites, settings, everything.</p>
+      <div class="card">
+        <div class="form-group"><input type="text" id="vr-code" placeholder="123456" maxlength="6" inputmode="numeric" style="text-align:center;letter-spacing:4px;font-size:18px"></div>
+        <button class="btn btn-primary w-full" style="justify-content:center" onclick="vrVerify()">Verify</button>
+        <button class="btn btn-ghost w-full mt-16" style="justify-content:center" onclick="vrResend()">Resend code</button>
+      </div>
+    </div>`;
+  window.vrVerify = async () => {
+    const code = document.getElementById('vr-code').value.trim();
+    if (!code) return toast('Enter the code first', 'error');
+    try {
+      await api('POST', '/api/auth/verify-email', { code });
+      currentUser.verified = 1;
+      toast('Email verified!', 'success');
+      applyVerificationLock();
+      navigate('dashboard');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  window.vrResend = async () => {
+    try {
+      const r = await api('POST', '/api/auth/resend-verification', {});
+      toast(r.emailed ? 'Code resent — check your email' : 'Code regenerated — check the server console (no email configured)', 'info');
+    } catch (e) { toast(e.message, 'error'); }
+  };
 };
 
 init();

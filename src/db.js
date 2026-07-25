@@ -42,7 +42,7 @@ function migrate() {
     const row = get('SELECT value FROM settings WHERE key = ?', ['storage_free']);
     if (row) db.run(`INSERT OR IGNORE INTO settings (key,value,updated_at) VALUES ('default_storage_limit', ?, datetime('now'))`, [row.value]);
   } catch {}
-  try { db.run(`DELETE FROM settings WHERE key IN ('registration_open','invite_only','storage_free','storage_pro')`); } catch {}
+  try { db.run(`DELETE FROM settings WHERE key IN ('registration_open','invite_only','storage_free','storage_pro','restrict_multi_account')`); } catch {}
 
   // Columns added after initial release — ALTER TABLE ADD COLUMN is a no-op-safe
   // way to bring pre-existing databases up to date (CREATE TABLE IF NOT EXISTS
@@ -61,6 +61,12 @@ function migrate() {
   try { db.run(`ALTER TABLE users ADD COLUMN embed_description TEXT`); } catch {}
   try { db.run(`ALTER TABLE users ADD COLUMN embed_color TEXT`); } catch {}
   try { db.run(`ALTER TABLE users ADD COLUMN embed_site_name TEXT`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_footer_text TEXT`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_author_url TEXT`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_author_icon TEXT`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_show_timestamp INTEGER NOT NULL DEFAULT 1`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_image_style TEXT NOT NULL DEFAULT 'thumbnail'`); } catch {}
+  try { db.run(`ALTER TABLE users ADD COLUMN embed_random_color INTEGER NOT NULL DEFAULT 0`); } catch {}
 }
 
 function initSchema() {
@@ -92,6 +98,12 @@ function initSchema() {
       embed_description TEXT,
       embed_color TEXT,
       embed_site_name TEXT,
+      embed_footer_text TEXT,
+      embed_author_url TEXT,
+      embed_author_icon TEXT,
+      embed_show_timestamp INTEGER NOT NULL DEFAULT 1,
+      embed_image_style TEXT NOT NULL DEFAULT 'thumbnail',
+      embed_random_color INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_seen TEXT
     );
@@ -188,6 +200,27 @@ function initSchema() {
       FOREIGN KEY(user_id) REFERENCES users(id)
     );
 
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      code TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(user_id) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS admin_audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id TEXT,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id TEXT,
+      detail TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY(actor_id) REFERENCES users(id)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_files_uploader ON files(uploader_id);
     CREATE INDEX IF NOT EXISTS idx_files_slug ON files(slug);
     CREATE INDEX IF NOT EXISTS idx_files_album ON files(album_id);
@@ -200,6 +233,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
     CREATE INDEX IF NOT EXISTS idx_users_invited_by ON users(invited_by);
     CREATE INDEX IF NOT EXISTS idx_users_registration_ip ON users(registration_ip);
+    CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_log_created ON admin_audit_log(created_at);
   `);
 
   // Settings
@@ -212,8 +247,11 @@ function initSchema() {
     ['discord_webhook_url',   ''],
     ['referral_bonus_bytes',  '1073741824'],
     ['trash_retention_days',  '30'],
-    ['restrict_multi_account','true'],
     ['require_email_verification','true'],
+    ['virus_scan_enabled',    'false'],
+    ['virus_scan_required',   'false'],
+    ['clamav_host',           '127.0.0.1'],
+    ['clamav_port',           '3310'],
   ];
   for (const [k, v] of defaults)
     db.run(`INSERT OR IGNORE INTO settings VALUES (?, ?, datetime('now'))`, [k, v]);
@@ -452,6 +490,38 @@ const sessions = {
   getByToken: (token) => get(`SELECT * FROM sessions WHERE token = ? AND expires_at > datetime('now')`, [token]),
   delete:     (token) => run('DELETE FROM sessions WHERE token = ?', [token]),
   cleanup:    ()      => run(`DELETE FROM sessions WHERE expires_at < datetime('now')`),
+  // For the "active sessions" settings page — one row per logged-in device.
+  listByUser: (userId) => query(`SELECT * FROM sessions WHERE user_id = ? AND expires_at > datetime('now') ORDER BY created_at DESC`, [userId]),
+  deleteById: (id, userId) => run('DELETE FROM sessions WHERE id = ? AND user_id = ?', [id, userId]),
+  // Used after a password change/reset — kills every other device's session
+  // (attacker included, if that's what triggered the change) while leaving
+  // the session that just authenticated the change untouched.
+  deleteAllExceptToken: (userId, token) => run('DELETE FROM sessions WHERE user_id = ? AND token != ?', [userId, token]),
 };
 
-module.exports = { getDb, query, get, run, users, invites, files, albums, shortUrls, analytics, settings, sessions, ipBans, persist };
+// ── Password resets ───────────────────────────────────────────────────────────
+const passwordResets = {
+  create(data) {
+    run('INSERT INTO password_resets (id,user_id,code,expires_at) VALUES (?,?,?,?)',
+      [data.id, data.user_id, data.code, data.expires_at]);
+  },
+  getLatestForUser: (userId) => get(`SELECT * FROM password_resets WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`, [userId]),
+  incrementAttempts: (id) => run('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?', [id]),
+  deleteForUser: (userId) => run('DELETE FROM password_resets WHERE user_id = ?', [userId]),
+  cleanup: () => run(`DELETE FROM password_resets WHERE expires_at < datetime('now')`),
+};
+
+// ── Admin audit log ───────────────────────────────────────────────────────────
+const auditLog = {
+  record(data) {
+    run('INSERT INTO admin_audit_log (actor_id,action,target_type,target_id,detail) VALUES (?,?,?,?,?)',
+      [data.actor_id||null, data.action, data.target_type||null, data.target_id||null, data.detail||null]);
+  },
+  list: (limit=100, offset=0) => query(`
+    SELECT a.*, u.username as actor_name
+    FROM admin_audit_log a LEFT JOIN users u ON u.id = a.actor_id
+    ORDER BY a.created_at DESC LIMIT ? OFFSET ?`, [limit, offset]),
+  totalCount: () => get('SELECT COUNT(*) as n FROM admin_audit_log').n,
+};
+
+module.exports = { getDb, query, get, run, users, invites, files, albums, shortUrls, analytics, settings, sessions, ipBans, passwordResets, auditLog, persist };

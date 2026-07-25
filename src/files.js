@@ -6,11 +6,12 @@ const { v4: uuidv4 } = require('uuid');
 const router = express.Router();
 
 const { files, analytics, settings, users, albums } = require('./db');
-const { requireAuthOrKey, requireAuth, requireVerified, optionalAuth } = require('./auth');
+const { requireAuthOrKey, requireAuth, optionalAuth } = require('./auth');
 const {
   randomSlug, getUploadPath, deleteFile, sanitizeFilename, getClientIp, isImage, notifyDiscord, formatBytes,
-  escapeHtml, normalizeHexColor, applyEmbedTemplate, buildUserEmbed,
+  escapeHtml, resolveEmbedColor, applyEmbedTemplate, buildUserEmbed,
 } = require('./utils');
+const { scanFile } = require('./virusScan');
 
 // ── Multer storage ─────────────────────────────────────────────────────────────
 const storage = multer.diskStorage({
@@ -46,13 +47,13 @@ function getUploadMiddleware() {
 }
 
 // ── POST /upload ───────────────────────────────────────────────────────────────
-router.post('/upload', requireAuthOrKey, requireVerified, (req, res) => {
+router.post('/upload', requireAuthOrKey, (req, res) => {
   const user = req.user;
   const storageLimit = user.storage_limit;
   const storageUsed = user.storage_used;
 
   const upload = getUploadMiddleware();
-  upload.single('file')(req, res, (err) => {
+  upload.single('file')(req, res, async (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'File too large' });
       return res.status(400).json({ error: err.message });
@@ -64,6 +65,18 @@ router.post('/upload', requireAuthOrKey, requireVerified, (req, res) => {
     if (storageUsed + fileSize > storageLimit) {
       fs.unlinkSync(req.file.path);
       return res.status(507).json({ error: 'Storage limit exceeded' });
+    }
+
+    if (settings.get('virus_scan_enabled') === 'true') {
+      const result = await scanFile(req.file.path);
+      if (result.infected) {
+        fs.unlinkSync(req.file.path);
+        return res.status(400).json({ error: `File rejected: malware detected (${result.viruses.join(', ') || 'unknown'})` });
+      }
+      if (!result.scanned && settings.get('virus_scan_required') === 'true') {
+        fs.unlinkSync(req.file.path);
+        return res.status(503).json({ error: 'Virus scanning is required but the scanner is currently unavailable — try again shortly' });
+      }
     }
 
     const slug = randomSlug(8);
@@ -292,7 +305,7 @@ function renderFileView(file, rawUrl, baseUrl, uploader) {
   const vars = { filename: file.original_name, size: sizeFmt, uploader: uploader ? uploader.username : '' };
   const embedTitle = branded && uploader.embed_title ? applyEmbedTemplate(uploader.embed_title, vars) : file.original_name;
   const embedDescription = branded && uploader.embed_description ? applyEmbedTemplate(uploader.embed_description, vars) : `Shared via px.host — ${sizeFmt}`;
-  const embedColor = normalizeHexColor(branded ? uploader.embed_color : null);
+  const embedColor = resolveEmbedColor(uploader);
   const embedSiteName = (branded && uploader.embed_site_name) ? uploader.embed_site_name : 'px.host';
 
   return `<!DOCTYPE html>

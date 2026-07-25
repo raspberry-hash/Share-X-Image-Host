@@ -1,10 +1,29 @@
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
-const { users, sessions, settings } = require('./db');
+const { users, sessions } = require('./db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-production-use-long-random-string';
+const DEFAULT_JWT_SECRET = 'change-me-in-production-use-long-random-string';
+const JWT_SECRET = process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
 const SESSION_DAYS = 30;
+
+// A deployment running with the hardcoded default secret means anyone can
+// forge a valid session token for any user — this is a real, live
+// vulnerability, not a hypothetical one. Refuse to boot with it in
+// production; just warn loudly everywhere else so local dev still works.
+if (JWT_SECRET === DEFAULT_JWT_SECRET) {
+  if (process.env.NODE_ENV === 'production') {
+    console.error(`
+  ✖ FATAL: JWT_SECRET is not set while NODE_ENV=production.
+    Anyone can forge valid login sessions until you set a real one.
+    Generate one:  node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+    Then set JWT_SECRET=<that value> in your .env file.
+`);
+    process.exit(1);
+  } else {
+    console.warn('\n  ⚠  JWT_SECRET is not set — using an insecure default. Fine for local dev, never for production.\n');
+  }
+}
 
 async function hashPassword(password) {
   return bcrypt.hash(password, 12);
@@ -95,20 +114,6 @@ function requireAuthOrKey(req, res, next) {
   return requireAuth(req, res, next);
 }
 
-// Middleware: block an action until the account's email is verified. Gates
-// abuse-relevant actions (uploading, creating invites) — not general dashboard
-// access, since that would lock people out before they can even see the
-// "verify your email" prompt. Toggleable via the require_email_verification
-// setting for deployments that don't want the friction.
-function requireVerified(req, res, next) {
-  if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
-  const required = settings.get('require_email_verification') !== 'false';
-  if (required && !req.user.verified) {
-    return res.status(403).json({ error: 'Please verify your email before doing this — check Settings to resend the code.' });
-  }
-  next();
-}
-
 function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
@@ -137,6 +142,6 @@ function optionalAuth(req, res, next) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, createSession, requireAuth, requireApiKey, requireAuthOrKey, requireRole, requireVerified, optionalAuth,
+  hashPassword, verifyPassword, createSession, requireAuth, requireApiKey, requireAuthOrKey, requireRole, optionalAuth,
   generatePending2FAToken, verifyPending2FAToken,
 };

@@ -1,0 +1,6 @@
+
+  ✖ FATAL: JWT_SECRET is not set while NODE_ENV=production.
+    Anyone can forge valid login sessions until you set a real one.
+    Generate one:  node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+    Then set JWT_SECRET=<that value> in your .env file.
+

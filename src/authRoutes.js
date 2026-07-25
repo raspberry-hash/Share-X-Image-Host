@@ -4,13 +4,15 @@ const { authenticator } = require('otplib');
 const QRCode = require('qrcode');
 const router = express.Router();
 
-const { users, invites, sessions, settings, analytics } = require('./db');
-const { hashPassword, verifyPassword, createSession, requireAuth, requireAuthOrKey, requireVerified, generatePending2FAToken, verifyPending2FAToken } = require('./auth');
+const { users, invites, sessions, settings, analytics, passwordResets } = require('./db');
+const { hashPassword, verifyPassword, createSession, requireAuth, requireAuthOrKey, generatePending2FAToken, verifyPending2FAToken } = require('./auth');
 const { generateApiKey, generateInviteCode, generateVerificationCode, notifyDiscord, getClientIp, buildUserEmbed } = require('./utils');
-const { sendVerificationEmail } = require('./mailer');
+const { sendVerificationEmail, sendPasswordResetEmail } = require('./mailer');
 
 const VERIFICATION_CODE_TTL_MS = 15 * 60 * 1000;
 const MAX_VERIFICATION_ATTEMPTS = 5;
+const RESET_CODE_TTL_MS = 30 * 60 * 1000;
+const MAX_RESET_ATTEMPTS = 5;
 
 // ── POST /api/auth/register ────────────────────────────────────────────────────
 router.post('/api/auth/register', async (req, res) => {
@@ -38,19 +40,6 @@ router.post('/api/auth/register', async (req, res) => {
     const userCount = users.count();
     const isFirstUser = userCount === 0;
     const ip = getClientIp(req);
-
-    // One account per network by default — the whole point of "invite-only" is
-    // undermined if someone can just re-register from the same IP to farm invites
-    // or dodge a ban. Admins can turn this off in Settings if it's too strict
-    // (shared offices, dorms, VPN exit nodes, etc).
-    const restrictMultiAccount = settings.get('restrict_multi_account') !== 'false';
-    if (!isFirstUser && restrictMultiAccount && ip) {
-      const existing = users.getByRegistrationIp(ip);
-      if (existing) {
-        analytics.record({ event: 'register_blocked', ip, user_agent: req.headers['user-agent'], detail: `attempted username: ${username}` });
-        return res.status(409).json({ error: 'An account has already been registered from this network.' });
-      }
-    }
 
     let inviteRecord = null;
     if (!isFirstUser) {
@@ -213,6 +202,71 @@ router.post('/api/auth/2fa/login', async (req, res) => {
   }
 });
 
+// ── POST /api/auth/forgot-password ─────────────────────────────────────────────
+// Always responds the same way regardless of whether the email exists, so the
+// endpoint can't be used to enumerate registered accounts.
+router.post('/api/auth/forgot-password', async (req, res) => {
+  const GENERIC_MSG = 'If that email is registered, a reset code has been sent.';
+  try {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ error: 'Email required' });
+
+    const user = users.getByEmail(email);
+    if (user && !user.banned) {
+      const code = generateVerificationCode();
+      const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS).toISOString();
+      passwordResets.deleteForUser(user.id); // only the newest code should ever be valid
+      passwordResets.create({ id: uuidv4(), user_id: user.id, code, expires_at: expiresAt });
+      sendPasswordResetEmail(user.email, code).catch(() => {});
+    }
+    res.json({ success: true, message: GENERIC_MSG });
+  } catch (err) {
+    console.error('Forgot-password error:', err);
+    res.json({ success: true, message: GENERIC_MSG }); // never leak internal errors here either
+  }
+});
+
+// ── POST /api/auth/reset-password ──────────────────────────────────────────────
+router.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const { email, code, new_password } = req.body;
+    if (!email || !code || !new_password) {
+      return res.status(400).json({ error: 'Email, code and new password required' });
+    }
+    if (new_password.length < 8) {
+      return res.status(400).json({ error: 'New password must be at least 8 characters' });
+    }
+
+    const user = users.getByEmail(email);
+    const reset = user ? passwordResets.getLatestForUser(user.id) : null;
+    // Same error for "no such user" and "wrong/expired code" — don't help an
+    // attacker distinguish a valid email from an invalid one.
+    const invalid = () => res.status(400).json({ error: 'Invalid or expired code' });
+
+    if (!user || !reset) return invalid();
+    if (reset.attempts >= MAX_RESET_ATTEMPTS) return res.status(429).json({ error: 'Too many attempts — request a new code' });
+    if (new Date(reset.expires_at) < new Date()) return invalid();
+    if (String(code).trim() !== reset.code) {
+      passwordResets.incrementAttempts(reset.id);
+      return invalid();
+    }
+
+    const passwordHash = await hashPassword(new_password);
+    users.update(user.id, { password_hash: passwordHash });
+    passwordResets.deleteForUser(user.id);
+    // Unlike the logged-in password-change flow, there's no "current session"
+    // to preserve here — kill everything so a leaked/guessed reset code can't
+    // be combined with an already-open session somewhere.
+    const { run } = require('./db');
+    run('DELETE FROM sessions WHERE user_id = ?', [user.id]);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Reset-password error:', err);
+    res.status(500).json({ error: 'Password reset failed' });
+  }
+});
+
 // ── POST /api/auth/logout ──────────────────────────────────────────────────────
 router.post('/api/auth/logout', requireAuth, (req, res) => {
   sessions.delete(req.token);
@@ -230,6 +284,28 @@ router.post('/api/auth/regenerate-key', requireAuth, (req, res) => {
   const newKey = generateApiKey();
   users.update(req.user.id, { api_key: newKey });
   res.json({ api_key: newKey });
+});
+
+// ── PATCH /api/auth/password — change password while logged in ────────────────
+router.patch('/api/auth/password', requireAuth, async (req, res) => {
+  const { current_password, new_password } = req.body;
+  if (!current_password || !new_password) {
+    return res.status(400).json({ error: 'Current and new password required' });
+  }
+  if (new_password.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters' });
+  }
+  const ok = await verifyPassword(current_password, req.user.password_hash);
+  if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+
+  const passwordHash = await hashPassword(new_password);
+  users.update(req.user.id, { password_hash: passwordHash });
+  // Kill every other logged-in device — if this change was made by an
+  // attacker with a stolen password, this locks the real owner's other
+  // sessions out too, but that's the safer default; the current session
+  // (the one that just proved it knows the new password) is left alone.
+  sessions.deleteAllExceptToken(req.user.id, req.token);
+  res.json({ success: true });
 });
 
 // ── PATCH /api/auth/profile — self-service account settings ───────────────────
@@ -260,10 +336,56 @@ router.patch('/api/auth/profile', requireAuth, (req, res) => {
     if (v && !/^#[0-9a-fA-F]{6}$/.test(v)) return res.status(400).json({ error: 'Embed color must be a hex code like #6c6cff' });
     updates.embed_color = v || null;
   }
+  if (b.embed_random_color !== undefined) updates.embed_random_color = b.embed_random_color ? 1 : 0;
+  if (b.embed_show_timestamp !== undefined) updates.embed_show_timestamp = b.embed_show_timestamp ? 1 : 0;
+
+  if (b.embed_footer_text !== undefined) {
+    const v = String(b.embed_footer_text || '').trim();
+    if (v.length > 50) return res.status(400).json({ error: 'Embed footer text must be 50 characters or fewer' });
+    updates.embed_footer_text = v || null;
+  }
+  if (b.embed_image_style !== undefined) {
+    const v = String(b.embed_image_style || 'thumbnail').trim();
+    if (!['thumbnail', 'large'].includes(v)) return res.status(400).json({ error: 'Embed image style must be "thumbnail" or "large"' });
+    updates.embed_image_style = v;
+  }
+  for (const field of ['embed_author_url', 'embed_author_icon']) {
+    if (b[field] === undefined) continue;
+    const v = String(b[field] || '').trim();
+    if (v) {
+      try {
+        const parsed = new URL(v);
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('bad protocol');
+      } catch {
+        return res.status(400).json({ error: `${field === 'embed_author_url' ? 'Author URL' : 'Author icon URL'} must be a valid http(s) URL` });
+      }
+    }
+    updates[field] = v || null;
+  }
 
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' });
   users.update(req.user.id, updates);
   res.json({ user: safeUser(users.getById(req.user.id)) });
+});
+
+// ── GET /api/auth/sessions — list your active logged-in devices ───────────────
+router.get('/api/auth/sessions', requireAuth, (req, res) => {
+  const list = sessions.listByUser(req.user.id).map(s => ({
+    id: s.id,
+    ip: s.ip,
+    user_agent: s.user_agent,
+    created_at: s.created_at,
+    expires_at: s.expires_at,
+    current: s.token === req.token,
+  }));
+  res.json({ sessions: list });
+});
+
+// ── DELETE /api/auth/sessions/:id — revoke one device (including this one) ────
+router.delete('/api/auth/sessions/:id', requireAuth, (req, res) => {
+  const deleted = sessions.deleteById(req.params.id, req.user.id);
+  if (!deleted) return res.status(404).json({ error: 'Session not found' });
+  res.json({ success: true });
 });
 
 // ── POST /api/auth/verify-email ────────────────────────────────────────────────
@@ -346,7 +468,7 @@ router.get('/api/invites', requireAuthOrKey, (req, res) => {
 });
 
 // ── POST /api/invites ──────────────────────────────────────────────────────────
-router.post('/api/invites', requireAuthOrKey, requireVerified, (req, res) => {
+router.post('/api/invites', requireAuthOrKey, (req, res) => {
   const user = req.user;
 
   // Limit invite creation (admins unlimited, users max 5 unused at a time)

@@ -30,6 +30,8 @@ app.use('/api/auth/login',    rateLimit({ windowMs: 15*60*1000, max: 20,  messag
 app.use('/api/auth/register', rateLimit({ windowMs: 60*60*1000, max: 10,  message: { error: 'Too many registrations' } }));
 app.use('/api/auth/verify-email',        rateLimit({ windowMs: 15*60*1000, max: 15, message: { error: 'Too many attempts — request a new code' } }));
 app.use('/api/auth/resend-verification', rateLimit({ windowMs: 10*60*1000, max: 3,  message: { error: 'Too many resend requests — wait a few minutes' } }));
+app.use('/api/auth/forgot-password',     rateLimit({ windowMs: 10*60*1000, max: 3,  message: { error: 'Too many requests — wait a few minutes' } }));
+app.use('/api/auth/reset-password',      rateLimit({ windowMs: 15*60*1000, max: 15, message: { error: 'Too many attempts — request a new code' } }));
 app.use('/upload',            rateLimit({ windowMs: 60*1000,    max: 30,  message: { error: 'Upload rate limit exceeded' } }));
 app.use('/api/',              rateLimit({ windowMs: 60*1000,    max: 300, message: { error: 'Rate limit exceeded' } }));
 
@@ -80,6 +82,32 @@ app.use((req, res, next) => {
   <body><div class="icon">⚙</div><div class="title">Under Maintenance</div><div class="badge">Back soon</div><p class="sub">px.host is undergoing scheduled maintenance. We'll be back shortly.</p></body></html>`);
 });
 
+// ── Unverified accounts — blocked from everything except verifying/logging out ─
+// Applies to both cookie-session and API-key (ShareX/CLI) requests, since
+// "unverified" should mean the account can't do anything anywhere, not just
+// in the dashboard. Only a short allowlist stays reachable so a legitimate
+// account can still confirm its email or bail out.
+const UNVERIFIED_BYPASS_PATHS = new Set([
+  '/api/auth/me',
+  '/api/auth/logout',
+  '/api/auth/verify-email',
+  '/api/auth/resend-verification',
+]);
+app.use((req, res, next) => {
+  let user = req.user; // set by optionalAuth above, from a session cookie/Bearer token
+  if (!user) {
+    const apiKey = req.headers['x-api-key'];
+    if (apiKey) user = users.getByApiKey(apiKey);
+  }
+  if (!user || user.verified) return next();
+
+  const required = settings.get('require_email_verification') !== 'false';
+  if (!required) return next();
+
+  if (UNVERIFIED_BYPASS_PATHS.has(req.path) || !req.path.startsWith('/api/')) return next();
+  res.status(403).json({ error: 'Please verify your email before using the site — check Settings to resend the code.' });
+});
+
 // ── Public landing page API (unauthenticated stats) ────────────────────────────
 app.get('/api/public/stats', (req, res) => {
   res.json({
@@ -87,6 +115,10 @@ app.get('/api/public/stats', (req, res) => {
     files:   files.totalCount(),
     size:    files.totalSize(),
     urls:    shortUrls.totalCount(),
+    // The dashboard needs this to know whether an unverified account should
+    // be locked out client-side too — there's no other unauthenticated-safe
+    // way for it to read site settings.
+    require_email_verification: settings.get('require_email_verification') !== 'false',
   });
 });
 
@@ -107,6 +139,9 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'views', 'landing.h
 
 // ── Dashboard SPA ──────────────────────────────────────────────────────────────
 app.get('/dashboard', (req, res) => res.sendFile(path.join(__dirname, 'views', 'dashboard.html')));
+
+// ── API docs ───────────────────────────────────────────────────────────────────
+app.get('/docs', (req, res) => res.sendFile(path.join(__dirname, 'views', 'docs.html')));
 
 // ── 404 ────────────────────────────────────────────────────────────────────────
 app.use((req, res) => {

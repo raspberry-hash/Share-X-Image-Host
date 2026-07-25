@@ -2,6 +2,8 @@
 
 An invite-only file, image, and URL hosting platform with ShareX integration — similar to e-z.host.
 
+📖 **Full API reference (every endpoint, request/response bodies, examples, error codes, rate limits):** run the server and visit `/docs`.
+
 ## Features
 
 - **Invite-only, no bypass** — every account (besides the first, who becomes admin) needs a valid invite code to sign up
@@ -22,9 +24,12 @@ An invite-only file, image, and URL hosting platform with ShareX integration —
 - **ShareX integration** — one-click `.sxcu` config download
 - **CLI tool** — `pxhost upload/shorten/invites` from the command line, no dependencies beyond Node
 - **Email verification** — a 6-digit code is emailed on registration; uploading and creating invites are blocked until verified (configurable)
-- **One account per IP** — registration is blocked from a network that already has an account (configurable)
 - **IP banning** — ban a network outright; blocks all traffic from it site-wide, with a built-in safeguard so staff can never lock themselves out
-- **IP activity log** — every registration, login, failed login, and blocked signup attempt is logged with IP + user agent; admins get a duplicate-accounts-per-IP view too
+- **IP activity log** — every registration, login, and failed login is logged with IP + user agent; admins get a duplicate-accounts-per-IP view too, for spotting abuse without an automatic block
+- **Password change &amp; reset** — self-service change (current password required) and an email-code-based forgot-password flow; both invalidate other logged-in sessions
+- **Session management** — see every device you're logged into (IP, user agent, when) and revoke any of them individually
+- **Admin audit log** — every ban/unban/delete/role-change/settings-change/IP-ban is recorded with who did it and when (admin-only)
+- **Virus scanning** — optional ClamAV integration scans uploads before they're stored, with a "required" mode to fail closed if the scanner's unreachable
 - **Analytics** — per-file view/download stats, site-wide charts
 - **Admin dashboard** — manage users, files, invites, site settings
 - **Role system** — `admin`, `mod`, `user`
@@ -94,7 +99,11 @@ pxhost/
 
 ## API Reference
 
-All API endpoints accept `X-Api-Key: <key>` header or session cookie.
+All API endpoints accept `X-Api-Key: <key>` header or session cookie (a few
+self-service endpoints — Albums, Profile, 2FA, verification — are session-only
+for now). This table is a quick index; **the full reference with request/response
+bodies, examples, error codes, and rate limits per endpoint lives at `/docs`**
+on a running instance (e.g. `http://localhost:3000/docs`).
 
 ### Auth
 
@@ -111,7 +120,12 @@ All API endpoints accept `X-Api-Key: <key>` header or session cookie.
 | POST | `/api/auth/logout` | Logout |
 | GET | `/api/auth/me` | Get current user |
 | POST | `/api/auth/regenerate-key` | Generate new API key |
-| PATCH | `/api/auth/profile` | Update `profile_public` or embed settings (`embed_enabled`, `embed_title`, `embed_description`, `embed_color`, `embed_site_name`) |
+| PATCH | `/api/auth/profile` | Update `profile_public` or Discord embed settings (title/description/color/site name/footer/author link+icon/timestamp/image style — see `/docs`) |
+| PATCH | `/api/auth/password` | Change password (requires current password); signs out other devices |
+| POST | `/api/auth/forgot-password` | Email a password reset code (always returns success, doesn't reveal if the email exists) |
+| POST | `/api/auth/reset-password` | Complete a reset with `{ email, code, new_password }`; signs out every device |
+| GET | `/api/auth/sessions` | List your active logged-in devices |
+| DELETE | `/api/auth/sessions/:id` | Revoke one of your sessions |
 
 ### Files
 
@@ -188,6 +202,7 @@ All API endpoints accept `X-Api-Key: <key>` header or session cookie.
 | POST | `/api/admin/ip-bans` | Ban an IP (`{ ip, reason }`) |
 | DELETE | `/api/admin/ip-bans/:ip` | Lift a ban |
 | GET | `/api/admin/ip-logs` | Recent register/login activity + IPs with multiple accounts |
+| GET | `/api/admin/audit-log` | Paginated log of admin actions — bans, deletes, role/settings changes (**admin only**) |
 | GET | `/api/admin/settings` | Get site settings |
 | PATCH | `/api/admin/settings` | Update site settings |
 | POST | `/api/admin/settings/test-webhook` | Send a test message to the configured Discord webhook |
@@ -266,8 +281,10 @@ ORIGIN=https://yourdomain.com
 | `referral_bonus_bytes` | `1073741824` | Storage bonus awarded to an inviter each time their invite is redeemed (1 GB) |
 | `trash_retention_days` | `30` | Days a deleted file sits in trash before being permanently purged |
 | `discord_webhook_url` | *(empty)* | Discord webhook for signup/upload notifications; leave empty to disable |
-| `restrict_multi_account` | `true` | Block registration from an IP that already has an account |
 | `require_email_verification` | `true` | Block uploading and creating invites until the account's email is verified |
+| `virus_scan_enabled` | `false` | Scan uploads against a ClamAV daemon before storing them |
+| `virus_scan_required` | `false` | Reject uploads instead of allowing them through unscanned when ClamAV is unreachable |
+| `clamav_host` / `clamav_port` | `127.0.0.1` / `3310` | Where to reach `clamd` |
 
 Invite-only registration is not a toggle — it's always on. The first account to
 register becomes admin with no invite code needed; every account after that
@@ -281,18 +298,9 @@ visible to admins and mods.
 
 ## Abuse Prevention
 
-**One account per IP.** On registration, the server checks whether any existing
-account (banned or not) already has that same IP as its `registration_ip`. If
-so, the signup is rejected with 409 and the attempt is logged as
-`register_blocked`. This is the main defense against invite farming / ban
-evasion via re-registration. It's on by default and can be turned off in
-**Settings → Access Control** for deployments behind shared IPs (offices,
-dorms, campus NAT) where it'd cause too many false positives. The founding
-admin (first-ever account) is always exempt.
-
-**IP bans** block *all* traffic from an IP/network — not just registration.
-Ban one from **Users → Ban** (with the "also ban their IP" option) or directly
-from **Admin → IP Bans**. A banned IP gets a 403 on everything except the
+**IP bans** block *all* traffic from an IP/network. Ban one from
+**Users → Ban** (with the "also ban their IP" option) or directly from
+**Admin → IP Bans**. A banned IP gets a 403 on everything except the
 `/api/auth/*` (excluding registration) and `/api/admin/*` routes, so a
 legitimate account can still log in to appeal, and — critically — **any
 request carrying a valid admin/mod session is exempt from IP bans entirely**.
@@ -301,22 +309,28 @@ out by banning their own IP, a shared office network, or a VPN exit node they
 also use.
 
 **IP activity log** (**Admin → IP Logs**) records every registration, login,
-failed login, and blocked registration attempt with IP + user agent, plus a
-standing view of any IPs that somehow ended up with more than one account
-(useful if the one-account-per-IP restriction was off, or is later turned
-off) — each with a one-click "Ban IP" action.
+and failed login with IP + user agent, plus a standing view of any IPs that
+have more than one account registered from them — useful for spotting
+ban evasion or invite farming, with a one-click "Ban IP" action on any of
+them. There's no automatic registration limit per IP anymore (there used to
+be — removed since it caused too many false positives on shared networks);
+this log is the visibility tool instead of a hard block.
 
 ---
 
 ## Email Verification
 
 Every account except the founding admin gets a 6-digit code emailed on
-registration. Uploading and creating invites are blocked (403) until it's
-confirmed — everything else (browsing, dashboard, settings) stays reachable so
-a new member isn't locked out before they can even see the prompt. Codes
-expire after 15 minutes and lock after 5 wrong attempts, at which point a
-resend is required (both `/api/auth/verify-email` and
-`/api/auth/resend-verification` are separately rate-limited).
+registration. **While unverified, the account can't do anything else on the
+site or API** — not just uploads and invites, but the entire dashboard,
+settings, sessions, 2FA, everything. The only endpoints that stay reachable
+are checking your own status, resending the code, verifying it, and logging
+out; the dashboard reflects this with a dedicated "verify your email" screen
+that replaces the normal UI until it's confirmed. This applies to API-key
+(ShareX/CLI) requests too, not just the browser session. Codes expire after
+15 minutes and lock after 5 wrong attempts, at which point a resend is
+required (both `/api/auth/verify-email` and `/api/auth/resend-verification`
+are separately rate-limited).
 
 **Email delivery** goes through Gmail SMTP via `nodemailer`, configured with
 `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `.env` — see `.env.example` for the
@@ -326,30 +340,92 @@ verification still work end-to-end, just without real email delivery, which
 is convenient for local development.
 
 Toggle the whole requirement off with `require_email_verification` in
-**Settings → Access Control**.
+**Settings → Access Control** — with it off, unverified accounts get full
+access, same as before this was added.
 
 ---
 
 ## Custom Discord Embeds
 
-From **Settings → Discord Embed**, each user can brand two things at once with
-one set of fields (title, description, color, site name):
+From **Settings → Discord Embed**, each user can brand two surfaces from one
+set of fields, with a live preview mimicking how Discord actually renders it:
 
 1. **The link-preview card** Discord shows when their `/f/SLUG` file link gets
    pasted in a chat — driven by `og:title`, `og:description`, `og:site_name`,
-   and a `theme-color` meta tag (which is what sets the colored left border on
-   a Discord embed) on the file's page.
+   and a `theme-color` meta tag on the file's page.
 2. **The site's Discord notification feed**, if an admin has a webhook
    configured (see below) — their uploads and join announcements post as a
-   real Discord embed object (not plain text) styled with the same
-   color/site-name, and uploads include an image thumbnail.
+   real Discord embed object (not plain text) styled the same way.
 
-Title and description support `{filename}`, `{size}`, and `{uploader}`
-placeholders. All fields are optional free text from an untrusted user, so
-they're HTML-escaped wherever they're rendered and validated server-side
-(color must be a `#rrggbb` hex code; title/description/site-name are length
-capped at 100/200/50 characters). Turned off by default per account — falls
-back to plain `px.host` branding until a user opts in.
+| Field | Affects | Notes |
+|---|---|---|
+| Title / Description | Both | Supports `{filename}`, `{size}`, `{uploader}` placeholders |
+| Color | Both | `#rrggbb` hex; sets the embed's colored left border |
+| Random color | Both | Ignores the color field, picks a fresh one every render ("rainbow" effect) |
+| Site name | Both | Link-preview provider line / notification author name |
+| Footer text | Notification only | No OG equivalent for a link-preview footer |
+| Author link URL / icon URL | Notification only | Makes the author line clickable with an optional small icon |
+| Show timestamp | Notification only | |
+| Upload image style | Notification only | Small thumbnail (top-right) or large full-width image |
+
+All fields are optional free text from an untrusted user, so they're
+HTML-escaped wherever rendered and validated server-side (color must be
+`#rrggbb`; author URL/icon must be `http(s)`; text fields are length-capped).
+Turned off by default per account — falls back to plain `px.host` branding
+until a user opts in. Full field list and validation rules: `/docs`.
+
+---
+
+## Account Security
+
+**Password change** (Settings → Change Password) requires the current password
+and signs every *other* logged-in device out — the session that made the
+change is left alone.
+
+**Forgot password** is a 6-digit-code flow, same shape as email verification:
+`POST /api/auth/forgot-password { email }` always returns the same generic
+success message regardless of whether the email is registered (no account
+enumeration), and only actually sends a code if it is. `POST
+/api/auth/reset-password { email, code, new_password }` completes it — codes
+expire after 30 minutes, lock after 5 wrong attempts, and a successful reset
+signs out *every* session on the account (there's no "current session" to
+preserve in this flow, unlike the logged-in change-password path).
+
+**Active sessions** (Settings → Active Sessions) lists every device with a
+live session — IP, user agent, when it was created — with a revoke button
+per row, so you can kick a device you don't recognize without changing your
+password.
+
+**Admin audit log** (Admin → Audit Log, admin-only) records who did what:
+user bans/unbans/deletes/role changes, file deletes, settings changes, and
+IP bans, each with the acting admin, target, and a detail string. This is
+separate from the IP activity log, which only covers member-facing
+registration/login events, not staff actions.
+
+**`JWT_SECRET`** is required in production. If it's unset (or still the
+placeholder default) and `NODE_ENV=production`, the server refuses to boot —
+running with the default means anyone can forge a valid session for any
+user. Outside production it just prints a loud warning so local dev still
+works without extra setup.
+
+---
+
+## Virus Scanning
+
+Optional [ClamAV](https://www.clamav.net/) integration scans uploads before
+they're stored. This project only *connects* to a `clamd` daemon — install
+and run ClamAV yourself (`clamd` must be reachable at `clamav_host`:`clamav_port`,
+default `127.0.0.1:3310`), then enable it in **Settings → Virus Scanning**.
+
+- **Scan uploads with ClamAV** — off by default; when on, every upload is
+  scanned via a TCP connection to `clamd` (not a local binary — this works
+  the same way regardless of host OS)
+- **Required** — off by default. If ClamAV is unreachable when this is off,
+  uploads go through unscanned (fail-open, so a down scanner doesn't take the
+  whole site offline). Turn it on to fail closed instead: uploads are
+  rejected with 503 if the scanner can't be reached
+- An infected file is deleted immediately and the upload rejected with the
+  detected virus name(s)
 
 ---
 
