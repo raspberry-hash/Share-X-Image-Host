@@ -483,6 +483,35 @@ const PAGES={
       <div class="card mt-16"><div class="card-title">API Access</div><div class="form-group"><label>API Key</label><div class="flex gap-8"><input type="text" value="${u.api_key}" readonly style="font-family:var(--mono);font-size:12px"><button class="btn" onclick="copy('${u.api_key}','API key')">Copy</button></div><div class="hint">Use as the X-Api-Key header in API requests.</div></div><button class="btn btn-danger btn-sm" onclick="regenApiKey()">Regenerate API Key</button></div>
       <div class="card mt-16" style="border-color:rgba(239,68,68,0.3)"><div class="card-title" style="color:var(--red)">Danger Zone</div><p style="font-size:13px;color:var(--text2);margin-bottom:16px">Permanently delete your account and all files.</p><button class="btn btn-danger" onclick="alert('Contact an admin to delete your account.')">Delete Account</button></div>`;
     window.toggleProfilePublic=async(checked)=>{try{await api('PATCH','/api/auth/profile',{profile_public:checked});toast(checked?'Profile is now public':'Profile is now private','success');}catch(e){toast(e.message,'error');document.getElementById('s-pubprofile').checked=!checked;}};
+    window.embedPreview=()=>{
+      const enabled=document.getElementById('em-enabled').checked;
+      const titleRaw=document.getElementById('em-title').value||`${u.username}'s upload`;
+      const descRaw=document.getElementById('em-desc').value||'Shared via px.host — 2.4 MB';
+      const color=document.getElementById('em-color').value||'#6c6cff';
+      const siteName=document.getElementById('em-sitename').value||'px.host';
+      const vars={filename:'example.png',size:'2.4 MB',uploader:u.username};
+      const title=escapeHtmlJs(applyEmbedTemplateJs(titleRaw,vars));
+      const desc=escapeHtmlJs(applyEmbedTemplateJs(descRaw,vars));
+      document.getElementById('embed-preview-box').innerHTML=`
+        <div class="discord-embed" style="border-left-color:${enabled?color:'#6c6cff'}">
+          <div class="discord-embed-site">${escapeHtmlJs(enabled?siteName:'px.host')}</div>
+          <div class="discord-embed-title">${enabled?title:'example.png'}</div>
+          <div class="discord-embed-desc">${enabled?desc:'Shared via px.host — 2.4 MB'}</div>
+        </div>`;
+    };
+    window.saveEmbed=async()=>{
+      try{
+        await api('PATCH','/api/auth/profile',{
+          embed_enabled:document.getElementById('em-enabled').checked,
+          embed_title:document.getElementById('em-title').value,
+          embed_description:document.getElementById('em-desc').value,
+          embed_color:document.getElementById('em-color').value,
+          embed_site_name:document.getElementById('em-sitename').value,
+        });
+        toast('Embed settings saved','success');
+      }catch(e){ toast(e.message,'error'); }
+    };
+    embedPreview();
     window.settingsVerifyCode=async()=>{
       const code=document.getElementById('settings-verify-code').value.trim();
       if (!code) return toast('Enter the code first','error');

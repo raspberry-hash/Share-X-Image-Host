@@ -17,7 +17,8 @@ An invite-only file, image, and URL hosting platform with ShareX integration —
 - **Image/video preview** — automatic inline preview for media files
 - **URL shortener** — shorten URLs with custom slugs (`/u/SLUG`), with on-demand QR codes
 - **Two-factor authentication** — TOTP (authenticator app) 2FA, optional per-account
-- **Discord webhook notifications** — optional posts to a Discord channel on new signups and uploads
+- **Discord webhook notifications** — optional posts to a Discord channel on new signups and uploads, as rich embeds
+- **Custom Discord embeds** — each user can brand how their file links unfurl in Discord (title/description/color/site name), which also carries over to the notification feed and includes an image thumbnail on upload
 - **ShareX integration** — one-click `.sxcu` config download
 - **CLI tool** — `pxhost upload/shorten/invites` from the command line, no dependencies beyond Node
 - **Email verification** — a 6-digit code is emailed on registration; uploading and creating invites are blocked until verified (configurable)
@@ -110,7 +111,7 @@ All API endpoints accept `X-Api-Key: <key>` header or session cookie.
 | POST | `/api/auth/logout` | Logout |
 | GET | `/api/auth/me` | Get current user |
 | POST | `/api/auth/regenerate-key` | Generate new API key |
-| PATCH | `/api/auth/profile` | Update `profile_public` |
+| PATCH | `/api/auth/profile` | Update `profile_public` or embed settings (`embed_enabled`, `embed_title`, `embed_description`, `embed_color`, `embed_site_name`) |
 
 ### Files
 
@@ -326,6 +327,29 @@ is convenient for local development.
 
 Toggle the whole requirement off with `require_email_verification` in
 **Settings → Access Control**.
+
+---
+
+## Custom Discord Embeds
+
+From **Settings → Discord Embed**, each user can brand two things at once with
+one set of fields (title, description, color, site name):
+
+1. **The link-preview card** Discord shows when their `/f/SLUG` file link gets
+   pasted in a chat — driven by `og:title`, `og:description`, `og:site_name`,
+   and a `theme-color` meta tag (which is what sets the colored left border on
+   a Discord embed) on the file's page.
+2. **The site's Discord notification feed**, if an admin has a webhook
+   configured (see below) — their uploads and join announcements post as a
+   real Discord embed object (not plain text) styled with the same
+   color/site-name, and uploads include an image thumbnail.
+
+Title and description support `{filename}`, `{size}`, and `{uploader}`
+placeholders. All fields are optional free text from an untrusted user, so
+they're HTML-escaped wherever they're rendered and validated server-side
+(color must be a `#rrggbb` hex code; title/description/site-name are length
+capped at 100/200/50 characters). Turned off by default per account — falls
+back to plain `px.host` branding until a user opts in.
 
 ---
 

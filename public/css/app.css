@@ -205,6 +205,13 @@ select option{background:var(--bg2)}
 .file-mini:hover{border-color:var(--border3)}
 .file-mini .file-icon-cell{margin:0 auto 8px}
 
+/* ── Discord embed preview ── */
+.discord-embed{background:#2b2d31;border-left:4px solid #6c6cff;border-radius:4px;padding:10px 14px;
+               font-family:'gg sans',system-ui,sans-serif;max-width:340px}
+.discord-embed-site{font-size:11px;color:#dbdee1;opacity:0.8;margin-bottom:2px}
+.discord-embed-title{font-size:14px;font-weight:600;color:#00a8fc;margin-bottom:6px;word-break:break-word}
+.discord-embed-desc{font-size:13px;color:#dbdee1;line-height:1.4;word-break:break-word}
+
 /* ── QR ── */
 .qr-box{display:flex;flex-direction:column;align-items:center;gap:14px;padding:8px 0}
 .qr-box img{width:220px;height:220px;border-radius:var(--r);background:#fff;padding:10px}
